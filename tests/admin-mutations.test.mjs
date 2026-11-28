@@ -108,6 +108,33 @@ test("adds a trimmed hashtag and returns the persisted record", async () => {
   assert.equal(harness.revalidated, 1);
 });
 
+test("rejects empty or invalid hashtags without calling the repository", async () => {
+  for (const value of ["", "with spaces", "#invalid!", "##doubled"]) {
+    const harness = makeHarness();
+    const result = await harness.actions.createHashtagAction(value);
+
+    assert.equal(result.success, false);
+    assert.match(result.message, /letters, numbers, or underscores/i);
+    assert.deepEqual(harness.calls, []);
+    assert.equal(harness.revalidated, 0);
+  }
+});
+
+test("reports duplicate hashtags without claiming success", async () => {
+  const harness = makeHarness({
+    overrides: {
+      async createHashtag() {
+        return { data: null, error: { code: "23505" } };
+      },
+    },
+  });
+  const result = await harness.actions.createHashtagAction("#Existing");
+
+  assert.equal(result.success, false);
+  assert.equal(result.message, "That hashtag already exists.");
+  assert.equal(harness.revalidated, 0);
+});
+
 test("edits a hashtag by UUID", async () => {
   const harness = makeHarness();
   const result = await harness.actions.updateHashtagAction(
@@ -119,6 +146,40 @@ test("edits a hashtag by UUID", async () => {
   assert.deepEqual(harness.calls, [
     ["updateHashtag", hashtagId, { hashtag: "#Edited" }],
   ]);
+});
+
+test("rejects invalid hashtag edits before calling the repository", async () => {
+  const harness = makeHarness();
+  const result = await harness.actions.updateHashtagAction(
+    hashtagId,
+    "#invalid tag",
+  );
+
+  assert.equal(result.success, false);
+  assert.deepEqual(harness.calls, []);
+});
+
+test("deletes a hashtag and reports foreign-key restrictions", async () => {
+  const harness = makeHarness();
+  const result = await harness.actions.deleteHashtagAction(hashtagId);
+
+  assert.equal(result.success, true);
+  assert.deepEqual(harness.calls, [["deleteHashtag", hashtagId]]);
+  assert.equal(harness.revalidated, 1);
+
+  const restricted = makeHarness({
+    overrides: {
+      async deleteHashtag() {
+        return { data: null, error: { code: "23503" } };
+      },
+    },
+  });
+  const restrictedResult = await restricted.actions.deleteHashtagAction(
+    hashtagId,
+  );
+  assert.equal(restrictedResult.success, false);
+  assert.match(restrictedResult.message, /attached to posts/i);
+  assert.equal(restricted.revalidated, 0);
 });
 
 for (const isActive of [true, false]) {

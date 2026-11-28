@@ -1,5 +1,9 @@
 import { getAdminUser } from "@/lib/auth/admin";
-import { handleInstagramDiscoveryRequest } from "@/lib/instagram/discovery-route";
+import { handleInstagramProviderDiscoveryRequest } from "@/lib/instagram/discovery-route";
+import {
+  instagramRateLimit,
+  isSameOriginRequest,
+} from "@/lib/instagram/http";
 
 function jsonResponse(
   body: unknown,
@@ -12,6 +16,10 @@ function jsonResponse(
 }
 
 export async function GET(request: Request): Promise<Response> {
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ error: "Cross-origin requests are not allowed." }, 403);
+  }
+
   let admin;
   try {
     admin = await getAdminUser();
@@ -23,5 +31,8 @@ export async function GET(request: Request): Promise<Response> {
     return jsonResponse({ error: "Administrator access is required." }, 401);
   }
 
-  return handleInstagramDiscoveryRequest(request);
+  const limited = instagramRateLimit(admin.id, "discover", 10);
+  if (limited) return limited;
+
+  return handleInstagramProviderDiscoveryRequest(request);
 }

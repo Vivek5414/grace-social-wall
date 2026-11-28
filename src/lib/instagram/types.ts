@@ -1,5 +1,12 @@
 export type InstagramMediaSource = "recent" | "top";
-export type InstagramDiscoveryProviderId = "apify" | "meta";
+export type InstagramMetaProviderId =
+  | "meta-api-1"
+  | "meta-api-2"
+  | "meta-api-3"
+  | "meta-api-4";
+export type InstagramDiscoveryProviderId =
+  | "apify"
+  | InstagramMetaProviderId;
 export type InstagramDateRange = "24h" | "7d" | "30d";
 
 export interface InstagramMediaAsset {
@@ -25,6 +32,7 @@ export interface InstagramDiscoveredMedia {
 
 export interface InstagramDiscoveryResponse {
   provider: InstagramDiscoveryProviderId;
+  activeAccountId?: string | null;
   hashtag: string;
   dateRange: InstagramDateRange;
   hashtagId: string | null;
@@ -42,4 +50,41 @@ export interface InstagramDiscoveryResponse {
 export interface InstagramRecentFeedResult {
   hashtag: string;
   posts: InstagramDiscoveredMedia[];
+}
+
+export type InstagramConnectionStatus =
+  | "disconnected"
+  | "syncing"
+  | "connected"
+  | "error"
+  | "auth_error";
+
+export interface InstagramFeedPost {
+  id: string;
+  externalPostId: string;
+  caption: string | null;
+  mediaType: string | null;
+  mediaUrl: string | null;
+  thumbnailUrl: string | null;
+  permalink: string | null;
+  publishedAt: string | null;
+  lastSyncedAt: string | null;
+  children: InstagramMediaAsset[];
+}
+
+export interface InstagramAccountStatus {
+  configured: boolean;
+  username: string | null;
+  connectionStatus: InstagramConnectionStatus;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+  lastSyncPageCount: number;
+  totalPosts: number;
+}
+
+export interface InstagramFeedResponse {
+  posts: InstagramFeedPost[];
+  usingCachedData: boolean;
+  warning: string | null;
+  status: InstagramAccountStatus;
 }

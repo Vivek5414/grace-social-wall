@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import LoginForm from "@/components/auth/LoginForm";
@@ -31,16 +30,11 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="login-title">
         <div className={styles.brand}>
-          <Image
-            src="/grace-technologies-logo.png"
-            alt="Grace Technologies"
-            width={56}
-            height={56}
-            className={styles.logo}
-            preload
-          />
+          <span className={`${styles.logo} ${styles.logoMark}`} aria-hidden="true">
+            G
+          </span>
           <div>
-            <p className={styles.brandName}>Grace Technologies</p>
+            <p className={styles.brandName}>Grace Social Wall</p>
             <p className={styles.productName}>Grace Social Wall</p>
           </div>
         </div>
@@ -67,7 +61,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
       </section>
 
       <footer className={styles.footer}>
-        Grace Technologies
+        Grace Social Wall
         <span aria-hidden="true">·</span>
         Secure administrator sign-in
       </footer>

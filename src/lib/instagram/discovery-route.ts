@@ -1,14 +1,21 @@
 import "server-only";
 import {
-  discoverInstagramHashtag,
   InstagramConfigurationError,
+  InstagramHashtagCursorError,
   InstagramGraphApiError,
   InstagramRateLimitError,
   getInstagramGraphErrorMessage,
 } from "@/lib/instagram/graph-api";
 import { apifyInstagramProvider } from "@/lib/instagram/apify-provider";
-import { metaInstagramProvider } from "@/lib/instagram/meta-provider";
+import {
+  metaApi1InstagramProvider,
+  metaApi2InstagramProvider,
+  metaApi3InstagramProvider,
+  metaApi4InstagramProvider,
+} from "@/lib/instagram/meta-provider";
+import { instagramProviderLabels } from "@/lib/instagram/provider-labels";
 import { InstagramProviderError } from "@/lib/instagram/provider-contract";
+import type { InstagramHashtagProvider } from "@/lib/instagram/provider-contract";
 import type {
   InstagramDateRange,
   InstagramDiscoveryProviderId,
@@ -30,58 +37,27 @@ function dateRange(value: string | null): value is InstagramDateRange {
 }
 
 function providerId(value: string | null): value is InstagramDiscoveryProviderId {
-  return value === "apify" || value === "meta";
+  return value === "apify" ||
+    value === "meta-api-1" ||
+    value === "meta-api-2" ||
+    value === "meta-api-3" ||
+    value === "meta-api-4";
 }
 
-export async function handleInstagramDiscoveryRequest(
-  request: Request,
-): Promise<Response> {
-  const parameters = new URL(request.url).searchParams;
-  const hashtag = (parameters.get("hashtag") ?? "").trim().replace(/^#/, "");
-  const page = parameters.get("page") === "next" ? "next" : "initial";
-  const recentAfter = parameters.get("recentAfter");
-  const topAfter = parameters.get("topAfter");
+const providers: Record<InstagramDiscoveryProviderId, InstagramHashtagProvider> = {
+  apify: apifyInstagramProvider,
+  "meta-api-1": metaApi1InstagramProvider,
+  "meta-api-2": metaApi2InstagramProvider,
+  "meta-api-3": metaApi3InstagramProvider,
+  "meta-api-4": metaApi4InstagramProvider,
+};
 
-  if (
-    !hashtag ||
-    hashtag.length > 100 ||
-    /[\s#]/u.test(hashtag) ||
-    (parameters.has("page") && page !== "next") ||
-    (recentAfter !== null && !validCursor(recentAfter)) ||
-    (topAfter !== null && !validCursor(topAfter)) ||
-    (page === "next" && !validCursor(recentAfter) && !validCursor(topAfter))
-  ) {
-    return jsonResponse({ error: "Enter a valid hashtag and try again." }, 400);
-  }
-
-  try {
-    const result = await discoverInstagramHashtag(hashtag, {
-      page,
-      recentAfter: validCursor(recentAfter) ? recentAfter : undefined,
-      topAfter: validCursor(topAfter) ? topAfter : undefined,
-    });
-    return jsonResponse(result);
-  } catch (error) {
-    if (error instanceof InstagramConfigurationError) {
-      return jsonResponse(
-        { error: "Instagram discovery is not configured on the server." },
-        503,
-      );
-    }
-    if (error instanceof InstagramRateLimitError) {
-      return jsonResponse(
-        { error: getInstagramGraphErrorMessage(error) },
-        429,
-      );
-    }
-    if (error instanceof InstagramGraphApiError) {
-      return jsonResponse(
-        { error: getInstagramGraphErrorMessage(error) },
-        502,
-      );
-    }
-    return jsonResponse({ error: "Instagram discovery failed." }, 500);
-  }
+function providerErrorMessage(
+  provider: InstagramDiscoveryProviderId,
+  message: string,
+): string {
+  const label = instagramProviderLabels[provider];
+  return message.includes(label) ? message : `${label}: ${message}`;
 }
 
 export async function handleInstagramProviderDiscoveryRequest(
@@ -89,7 +65,7 @@ export async function handleInstagramProviderDiscoveryRequest(
 ): Promise<Response> {
   const parameters = new URL(request.url).searchParams;
   const hashtag = (parameters.get("hashtag") ?? "").trim().replace(/^#/, "");
-  const requestedProvider = parameters.get("provider") ?? "apify";
+  const requestedProvider = parameters.get("provider") ?? "meta-api-1";
   const requestedDateRange = parameters.get("dateRange") ?? "24h";
   const page = parameters.get("page") === "next" ? "next" : "initial";
   const recentAfter = parameters.get("recentAfter");
@@ -112,21 +88,20 @@ export async function handleInstagramProviderDiscoveryRequest(
     );
   }
 
-  if (requestedProvider === "meta" && requestedDateRange !== "24h") {
+  if (requestedProvider !== "apify" && requestedDateRange !== "24h") {
     return jsonResponse(
       {
-        provider: "meta",
-        error:
-          "Meta Graph API recent hashtag media is limited to 24 hours. Choose 24 hours or use Apify.",
+        provider: requestedProvider,
+        error: providerErrorMessage(
+          requestedProvider,
+          "Instagram Graph API recent hashtag media is limited to 24 hours. Choose 24 hours or use Apify.",
+        ),
       },
       400,
     );
   }
 
-  const provider =
-    requestedProvider === "apify"
-      ? apifyInstagramProvider
-      : metaInstagramProvider;
+  const provider = providers[requestedProvider];
 
   try {
     const result = await provider.search({
@@ -142,14 +117,26 @@ export async function handleInstagramProviderDiscoveryRequest(
       return jsonResponse(
         {
           provider: requestedProvider,
-          error: "Instagram discovery is not configured on the server.",
+          error: providerErrorMessage(requestedProvider, error.message),
         },
         503,
       );
     }
+    if (error instanceof InstagramHashtagCursorError) {
+      return jsonResponse(
+        {
+          provider: requestedProvider,
+          error: providerErrorMessage(requestedProvider, error.message),
+        },
+        400,
+      );
+    }
     if (error instanceof InstagramProviderError) {
       return jsonResponse(
-        { provider: requestedProvider, error: error.message },
+        {
+          provider: requestedProvider,
+          error: providerErrorMessage(requestedProvider, error.message),
+        },
         error.httpStatus,
       );
     }
@@ -157,7 +144,12 @@ export async function handleInstagramProviderDiscoveryRequest(
       return jsonResponse(
         {
           provider: requestedProvider,
-          error: getInstagramGraphErrorMessage(error),
+          error: providerErrorMessage(
+            requestedProvider,
+            requestedProvider === "apify"
+              ? "Instagram Graph API request failed."
+              : getInstagramGraphErrorMessage(error, requestedProvider),
+          ),
         },
         429,
       );
@@ -166,19 +158,27 @@ export async function handleInstagramProviderDiscoveryRequest(
       return jsonResponse(
         {
           provider: requestedProvider,
-          error: getInstagramGraphErrorMessage(error),
+          error: providerErrorMessage(
+            requestedProvider,
+            requestedProvider === "apify"
+              ? "Instagram Graph API request failed."
+              : getInstagramGraphErrorMessage(error, requestedProvider),
+          ),
         },
         502,
       );
     }
     console.error("[instagram discovery] Unexpected provider error", {
-      provider: requestedProvider,
+      provider: instagramProviderLabels[requestedProvider],
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
     return jsonResponse(
       {
         provider: requestedProvider,
-        error: "Instagram discovery failed. Try again later.",
+        error: providerErrorMessage(
+          requestedProvider,
+          "Instagram discovery failed. Try again later.",
+        ),
       },
       500,
     );

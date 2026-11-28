@@ -1,16 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   Check,
   Edit3,
   Hash,
   Power,
+  Plus,
   Search,
   Trash2,
   X,
 } from "lucide-react";
 import {
+  createHashtagAction,
   deleteHashtagAction,
   setHashtagActiveAction,
   updateHashtagAction,
@@ -41,6 +43,7 @@ export default function HashtagManager({
   const [hashtags, setHashtags] = useState(initialHashtags);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
+  const [newHashtag, setNewHashtag] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [busy, setBusy] = useState(false);
@@ -95,6 +98,17 @@ export default function HashtagManager({
           current.map((hashtag) => (hashtag.id === id ? updated : hashtag)),
         );
         setEditingId(null);
+      },
+    );
+  }
+
+  async function createHashtag(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(
+      () => createHashtagAction(newHashtag),
+      (created) => {
+        setHashtags((current) => [created, ...current]);
+        setNewHashtag("");
       },
     );
   }
@@ -157,6 +171,32 @@ export default function HashtagManager({
             {feedback.message}
           </p>
         )}
+
+        <form className="hashtag-create-form" onSubmit={createHashtag}>
+          <label htmlFor="hashtag-create-input">Add a hashtag</label>
+          <div className="hashtag-input-row">
+            <div className="hashtag-input-wrap">
+              <Hash size={15} aria-hidden="true" />
+              <input
+                id="hashtag-create-input"
+                value={newHashtag}
+                onChange={(event) => setNewHashtag(event.target.value)}
+                placeholder="#community"
+                maxLength={100}
+                required
+                disabled={busy || previewMode || Boolean(loadError)}
+              />
+            </div>
+            <button
+              type="submit"
+              className="primary-button"
+              disabled={busy || previewMode || Boolean(loadError)}
+            >
+              <Plus size={15} aria-hidden="true" />
+              Add hashtag
+            </button>
+          </div>
+        </form>
 
         <div className="hashtag-toolbar">
           <label className="hashtag-search" htmlFor="hashtag-search">

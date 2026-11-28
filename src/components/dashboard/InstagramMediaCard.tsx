@@ -110,9 +110,11 @@ export default function InstagramMediaCard({
       <div className="instagram-result-content">
         <div className="instagram-result-meta">
           <span>{post.mediaType?.replaceAll("_", " ") ?? "Media type unavailable"}</span>
-          <time dateTime={post.timestamp ?? undefined}>
-            {formatDateTime(post.timestamp)}
-          </time>
+          {post.timestamp && (
+            <time dateTime={post.timestamp}>
+              {formatDateTime(post.timestamp)}
+            </time>
+          )}
         </div>
         {post.caption ? (
           <p className="instagram-result-caption">{post.caption}</p>

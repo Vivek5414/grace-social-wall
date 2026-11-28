@@ -25,14 +25,38 @@ test("the demo route is publicly accessible", async () => {
 });
 
 test("unauthenticated admin access redirects away from protected pages", async () => {
-  const response = await fetch(new URL("/admin", appUrl), {
-    redirect: "manual",
-  });
+  for (const path of ["/admin", "/instagram-test"]) {
+    const response = await fetch(new URL(path, appUrl), {
+      redirect: "manual",
+    });
 
-  assert.equal(response.status, 307);
-  assert.ok(
-    ["/demo", "/login"].includes(
-      new URL(response.headers.get("location"), appUrl).pathname,
-    ),
+    assert.equal(response.status, 307);
+    assert.ok(
+      ["/demo", "/login"].includes(
+        new URL(response.headers.get("location"), appUrl).pathname,
+      ),
+    );
+  }
+});
+
+test("Instagram admin discovery routes reject requests without same-origin metadata", async () => {
+  for (const path of [
+    "/api/instagram/test-status",
+    "/api/instagram/discover?hashtag=lemon",
+  ]) {
+    const response = await fetch(new URL(path, appUrl));
+    assert.equal(response.status, 403);
+  }
+
+  const crossOriginResponse = await fetch(
+    new URL("/api/instagram/test-status", appUrl),
+    { headers: { "sec-fetch-site": "cross-site" } },
   );
+  assert.equal(crossOriginResponse.status, 403);
+
+  const sameOriginResponse = await fetch(
+    new URL("/api/instagram/test-status", appUrl),
+    { headers: { origin: appUrl.origin } },
+  );
+  assert.notEqual(sameOriginResponse.status, 403);
 });

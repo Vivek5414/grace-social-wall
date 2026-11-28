@@ -28,7 +28,7 @@ export default function Header({
           <Menu size={19} aria-hidden="true" />
         </button>
         <div className="breadcrumbs">
-          <span>Grace Technologies</span>
+          <span>Grace Social Wall</span>
           <span aria-hidden="true">/</span>
           <strong>{activeSection}</strong>
         </div>

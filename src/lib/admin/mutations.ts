@@ -83,6 +83,14 @@ export function isValidUuid(value: unknown): value is string {
   return typeof value === "string" && uuidPattern.test(value);
 }
 
+function isValidHashtag(value: string): boolean {
+  const tag = value.startsWith("#") ? value.slice(1) : value;
+  return (
+    value.length <= 100 &&
+    /^[\p{L}\p{N}_]+$/u.test(tag)
+  );
+}
+
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
@@ -184,12 +192,18 @@ export function createAdminMutationActions(
     ): Promise<ActionResult<HashtagActionData>> {
       await dependencies.authorize();
       if (typeof value !== "string") {
-        return { success: false, message: "Enter a hashtag of 1–100 characters." };
+        return {
+          success: false,
+          message: "Enter a hashtag using letters, numbers, or underscores.",
+        };
       }
 
       const hashtag = value.trim();
-      if (!hashtag || hashtag.length > 100) {
-        return { success: false, message: "Enter a hashtag of 1–100 characters." };
+      if (!isValidHashtag(hashtag)) {
+        return {
+          success: false,
+          message: "Enter a hashtag using letters, numbers, or underscores.",
+        };
       }
 
       const repository = await dependencies.createRepository();
@@ -217,15 +231,15 @@ export function createAdminMutationActions(
       if (typeof value !== "string") {
         return {
           success: false,
-          message: "Enter a valid hashtag of 1–100 characters.",
+          message: "Enter a hashtag using letters, numbers, or underscores.",
         };
       }
 
       const hashtag = value.trim();
-      if (!isValidUuid(id) || !hashtag || hashtag.length > 100) {
+      if (!isValidUuid(id) || !isValidHashtag(hashtag)) {
         return {
           success: false,
-          message: "Enter a valid hashtag of 1–100 characters.",
+          message: "Enter a hashtag using letters, numbers, or underscores.",
         };
       }
 

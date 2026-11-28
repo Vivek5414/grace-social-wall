@@ -57,7 +57,7 @@ export default function SettingsPanel({
             <span className="settings-icon"><Building2 size={18} aria-hidden="true" /></span>
             <div>
               <h3>Workspace</h3>
-              <p>Grace Technologies · Grace Social Wall</p>
+              <p>Grace Social Wall · Instagram workspace</p>
             </div>
             <span className="settings-note">Application identity</span>
           </article>

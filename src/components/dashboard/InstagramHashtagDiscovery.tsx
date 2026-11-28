@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { LoaderCircle, Search } from "lucide-react";
 import PanelHeading from "@/components/dashboard/PanelHeading";
 import InstagramMediaCard from "@/components/dashboard/InstagramMediaCard";
+import { instagramProviderLabels } from "@/lib/instagram/provider-labels";
 import type {
   InstagramDateRange,
   InstagramDiscoveryProviderId,
@@ -22,7 +23,31 @@ function getApiErrorMessage(body: unknown): string | null {
     return body.error;
   }
 
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "error" in body &&
+    typeof body.error === "object" &&
+    body.error !== null &&
+    "message" in body.error &&
+    typeof body.error.message === "string"
+  ) {
+    return body.error.message;
+  }
+
   return null;
+}
+
+function providerLabel(provider: InstagramDiscoveryProviderId): string {
+  return instagramProviderLabels[provider];
+}
+
+function isProviderId(value: string): value is InstagramDiscoveryProviderId {
+  return value === "meta-api-1" ||
+    value === "meta-api-2" ||
+    value === "meta-api-3" ||
+    value === "meta-api-4" ||
+    value === "apify";
 }
 
 interface InstagramSearchContext {
@@ -84,11 +109,12 @@ export default function InstagramHashtagDiscovery({
   const [selectedSource, setSelectedSource] =
     useState<InstagramMediaSource>("recent");
   const [selectedProvider, setSelectedProvider] =
-    useState<InstagramDiscoveryProviderId>("apify");
+    useState<InstagramDiscoveryProviderId>("meta-api-1");
   const [selectedDateRange, setSelectedDateRange] =
     useState<InstagramDateRange>("24h");
   const [resultProvider, setResultProvider] =
     useState<InstagramDiscoveryProviderId | null>(null);
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [activeSearch, setActiveSearch] =
     useState<InstagramSearchContext | null>(null);
   const [hashtagId, setHashtagId] = useState<string | null>(null);
@@ -103,15 +129,26 @@ export default function InstagramHashtagDiscovery({
   const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  function resetResults() {
+    setActiveSearch(null);
+    setResultProvider(null);
+    setActiveAccountId(null);
+    setHashtagId(null);
+    setMedia([]);
+    setPagination({ recentAfter: null, topAfter: null });
+    setWarnings([]);
+    setError(null);
+    setSearched(false);
+    onRecentFeedChange?.(null);
+  }
+
   async function discover(
     search: InstagramSearchContext,
     cursors?: InstagramDiscoveryResponse["pagination"],
   ) {
     const parameters = new URLSearchParams({ hashtag: search.hashtag });
-    if (publicDemo) {
-      parameters.set("provider", search.provider);
-      parameters.set("dateRange", search.dateRange);
-    }
+    parameters.set("provider", search.provider);
+    parameters.set("dateRange", search.dateRange);
     if (cursors) {
       parameters.set("page", "next");
       if (cursors.recentAfter) parameters.set("recentAfter", cursors.recentAfter);
@@ -134,6 +171,7 @@ export default function InstagramHashtagDiscovery({
 
       const result = body as InstagramDiscoveryResponse;
       setResultProvider(result.provider);
+      setActiveAccountId(result.activeAccountId ?? null);
       setHashtagId(result.hashtagId);
       const nextMedia = cursors ? mergeMedia(media, result.media) : result.media;
       setMedia(nextMedia);
@@ -170,6 +208,7 @@ export default function InstagramHashtagDiscovery({
       if (!cursors) {
         setActiveSearch(null);
         setResultProvider(null);
+        setActiveAccountId(null);
         setHashtagId(null);
         setMedia([]);
         setPagination({ recentAfter: null, topAfter: null });
@@ -185,14 +224,7 @@ export default function InstagramHashtagDiscovery({
     event.preventDefault();
     const normalized = hashtag.trim().replace(/^#/, "").trim();
     setHashtag(normalized);
-    setActiveSearch(null);
-    setResultProvider(null);
-    setHashtagId(null);
-    setMedia([]);
-    setPagination({ recentAfter: null, topAfter: null });
-    setWarnings([]);
-    setSearched(false);
-    onRecentFeedChange?.(null);
+    resetResults();
     const validHashtag = publicDemo
       ? /^[A-Za-z0-9._-]+$/u.test(normalized)
       : !/[\s#]/u.test(normalized);
@@ -203,7 +235,7 @@ export default function InstagramHashtagDiscovery({
     }
     void discover({
       hashtag: normalized,
-      provider: publicDemo ? selectedProvider : "meta",
+      provider: selectedProvider,
       dateRange: publicDemo ? selectedDateRange : "24h",
     });
   }
@@ -248,31 +280,41 @@ export default function InstagramHashtagDiscovery({
               id="instagram-hashtag"
               type="text"
               value={hashtag}
-              onChange={(event) => setHashtag(event.target.value)}
+              onChange={(event) => {
+                setHashtag(event.target.value);
+                resetResults();
+              }}
               placeholder="Enter a public hashtag"
               maxLength={100}
               required
               disabled={busy}
             />
           </div>
-          {publicDemo && (
-            <>
-              <select
-                id="instagram-provider"
-                className="instagram-discovery-select"
-                aria-label="Search provider"
-                value={selectedProvider}
-                onChange={(event) => {
-                  const provider: InstagramDiscoveryProviderId =
-                    event.target.value === "meta" ? "meta" : "apify";
-                  setSelectedProvider(provider);
-                  if (provider === "meta") setSelectedDateRange("24h");
-                }}
-                disabled={busy}
-              >
-                <option value="apify">Apify (default)</option>
-                <option value="meta">Meta Graph API</option>
-              </select>
+          <>
+            <select
+              id="instagram-provider"
+              className="instagram-discovery-select"
+              aria-label="Search provider"
+              value={selectedProvider}
+              onChange={(event) => {
+                if (!isProviderId(event.target.value)) {
+                  setError("Select a valid Instagram provider.");
+                  return;
+                }
+                const provider = event.target.value;
+                setSelectedProvider(provider);
+                if (provider !== "apify") setSelectedDateRange("24h");
+                resetResults();
+              }}
+              disabled={busy}
+            >
+              <option value="meta-api-1">{instagramProviderLabels["meta-api-1"]}</option>
+              <option value="meta-api-2">{instagramProviderLabels["meta-api-2"]}</option>
+              <option value="meta-api-3">{instagramProviderLabels["meta-api-3"]}</option>
+              <option value="meta-api-4">{instagramProviderLabels["meta-api-4"]}</option>
+              <option value="apify">{instagramProviderLabels.apify}</option>
+            </select>
+            {publicDemo && (
               <select
                 id="instagram-date-range"
                 className="instagram-discovery-select"
@@ -290,15 +332,15 @@ export default function InstagramHashtagDiscovery({
                 disabled={busy}
               >
                 <option value="24h">Last 24 hours</option>
-                <option value="7d" disabled={selectedProvider === "meta"}>
+                <option value="7d" disabled={selectedProvider !== "apify"}>
                   Last 7 days
                 </option>
-                <option value="30d" disabled={selectedProvider === "meta"}>
+                <option value="30d" disabled={selectedProvider !== "apify"}>
                   Last 30 days
                 </option>
               </select>
-            </>
-          )}
+            )}
+          </>
           <button type="submit" className="primary-button" disabled={busy}>
             {busy && !searched ? (
               <LoaderCircle size={15} className="instagram-spinner" aria-hidden="true" />
@@ -311,9 +353,13 @@ export default function InstagramHashtagDiscovery({
       </form>
 
       <p className="instagram-discovery-note">
-        {publicDemo
-          ? "Apify searches public post results by default. Meta Graph API remains available for 24-hour results. Searches are temporary and are not saved."
-          : "Uses Instagram Graph API with server-side credentials. Instagram limits hashtag searches to 30 unique hashtags per account in a rolling 7-day period; recent results cover posts from the last 24 hours."}
+        <>
+          Selected provider: <strong>{providerLabel(selectedProvider)}</strong>.
+          Selection is manual and retained for Load more.
+          {publicDemo
+            ? " Searches are read-only and are not saved."
+            : " Hashtag searches remain temporary; recent Meta results cover posts from the last 24 hours."}
+        </>
       </p>
 
       {error && <p className="inline-error instagram-discovery-message" role="alert">{error}</p>}
@@ -363,7 +409,8 @@ export default function InstagramHashtagDiscovery({
         {searched && resultProvider && (
           <div className="instagram-discovery-summary" role="status">
             <span>
-              Provider: <strong>{resultProvider}</strong>
+              Provider: <strong>{providerLabel(resultProvider)}</strong>
+              {activeAccountId && <> · Instagram account: <strong>{activeAccountId}</strong></>}
               {activeSearch && (
                 <> · #{activeSearch.hashtag} · {activeSearch.dateRange}</>
               )}

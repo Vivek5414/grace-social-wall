@@ -36,7 +36,7 @@ const sectionDescriptions: Record<DashboardSection, string> = {
   "Published Posts": "Browse posts approved for your social wall.",
   "Hashtag Manager": "Organize the hashtags used to collect community posts.",
   "Activity Logs": "Review the moderation actions recorded by administrators.",
-  "Social Integrations": "View platform connection status and setup availability.",
+  "Social Integrations": "Review configured social platforms and manually test Instagram Graph API access.",
   "Sync Logs": "Review synchronization history when a sync service is configured.",
   Settings: "Review workspace and administrator access settings.",
 };
@@ -369,7 +369,7 @@ export default function Dashboard({ initialData }: DashboardProps) {
             <Sparkles size={13} aria-hidden="true" />
             {previewMode
               ? "Preview mode contains no real statistics, social posts, or activity records."
-              : "Dashboard values reflect database records. Platform connections and sync history are not configured."}
+              : "Dashboard values reflect database records. Instagram hashtag test requests are manual and are not saved to the workspace."}
           </p>
         </div>
       </main>

@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 import type { SocialPlatform } from "@/types";
 import PanelHeading from "@/components/dashboard/PanelHeading";
 
@@ -21,12 +22,6 @@ interface Integration {
 }
 
 const integrations: Integration[] = [
-  {
-    id: "instagram",
-    name: "Instagram",
-    description: "Collect and moderate posts from Instagram.",
-    icon: Camera,
-  },
   {
     id: "facebook",
     name: "Facebook",
@@ -84,9 +79,25 @@ export default function IntegrationsPanel() {
         <div className="integration-notice">
           <CircleHelp size={16} aria-hidden="true" />
           <p>
-            OAuth connections are not configured. Platform integrations remain disconnected.
+            Facebook, X, and LinkedIn connections are not configured. Use the manual Instagram test page to query Meta on demand.
           </p>
         </div>
+        <article className="integration-card">
+          <div className="integration-icon instagram">
+            <Camera size={20} strokeWidth={1.8} aria-hidden="true" />
+          </div>
+          <div className="integration-card-title">
+            <h3>Instagram</h3>
+            <span className="connection-status">
+              <span aria-hidden="true" />
+              Manual testing
+            </span>
+          </div>
+          <p>Manually test hashtag search and recent or top media with four Instagram accounts.</p>
+          <Link className="secondary-button" href="/instagram-test">
+            Open Instagram test
+          </Link>
+        </article>
       </section>
 
       {selected && (

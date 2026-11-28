@@ -21,8 +21,12 @@ async function loadTypeScriptModule(path, replacements = []) {
   return { url, module: await import(url) };
 }
 
+const providerLabels = await loadTypeScriptModule(
+  "../src/lib/instagram/provider-labels.ts",
+);
 const graphApi = await loadTypeScriptModule(
   "../src/lib/instagram/graph-api.ts",
+  [['from "./provider-labels"', `from "${providerLabels.url}"`]],
 );
 const providerContract = await loadTypeScriptModule(
   "../src/lib/instagram/provider-contract.ts",

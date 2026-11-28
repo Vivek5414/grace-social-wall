@@ -14,39 +14,69 @@ Open [http://localhost:3000](http://localhost:3000) to view the dashboard.
 
 ## Public Instagram Demo
 
-The root URL redirects to `/demo`, a public, read-only Instagram Hashtag Discovery page. It does not load administrator records, use Supabase, or save search results. The authenticated dashboard remains at `/admin`; if Supabase public configuration is absent, `/admin` and `/login` redirect to the demo rather than failing during session setup.
+The root URL redirects to `/demo`, a public, read-only Instagram Hashtag Discovery page. It does not load administrator records, use Supabase, or save search results. The authenticated dashboard remains at `/admin`, and `/instagram-test` is admin-only; if Supabase public configuration is absent, `/admin`, `/login`, and `/instagram-test` redirect to the demo rather than failing during session setup.
 
-The demo uses Apify by default and keeps Meta Graph API as an explicitly selectable provider. Configure these server-side environment variables in Vercel:
+The demo selects **Account 1 — Default** initially and lets you manually choose Account 1 — Default, Account 2, Account 3, Account 4, or Apify. Configure `APIFY_API_TOKEN` and the server-side Meta variables below.
 
-- `APIFY_API_TOKEN` — Apify API token for the `apify/instagram-scraper` actor (required for the default provider).
-- `INSTAGRAM_ACCESS_TOKEN` — optional Meta/Instagram Graph API access token with the required public-content permissions.
-- `INSTAGRAM_USER_ID` — the Instagram professional account ID used for Meta hashtag discovery.
-- `META_GRAPH_API_VERSION` — the supported Graph API version in `v<number>.<number>` format.
+- `APIFY_API_TOKEN` — Apify API token for the `apify/instagram-scraper` actor.
+- `META_API_1_ACCESS_TOKEN` — Meta/Instagram Graph API access token. Keep it server-side; never add a `NEXT_PUBLIC_` prefix.
+- `META_API_1_IG_USER_ID` — Primary Instagram Professional account ID (`17841463799146136`).
+- `META_API_1_VERSION` and `META_API_1_BASE_URL` — Graph API version and base URL (defaults: `v27.0` and `https://graph.facebook.com`).
+- `META_API_2_ACCESS_TOKEN` and `META_API_2_IG_USER_ID` — Account 2 credentials (`17841475164391623`); requests use them only when Account 2 is explicitly selected.
+- `META_API_3_ACCESS_TOKEN` and `META_API_3_IG_USER_ID` — Account 3 credentials; requests use them only when Account 3 is explicitly selected.
+- `META_API_3_VERSION` and `META_API_3_BASE_URL` — Account 3 Graph API version and base URL (defaults: `v27.0` and `https://graph.facebook.com`).
+- `META_API_4_ACCESS_TOKEN` and `META_API_4_IG_USER_ID` — Account 4 credentials; requests use them only when Account 4 is explicitly selected.
+- `META_API_4_VERSION` and `META_API_4_BASE_URL` — Account 4 Graph API version and base URL (defaults: `v27.0` and `https://graph.facebook.com`).
 
-Do not prefix these variables with `NEXT_PUBLIC_`. Apify runs are capped at 30 posts (10 per gallery page), a 45-second actor timeout, and a $0.50 maximum actor charge per search. Load More reads the completed run's dataset and does not start another actor run; its encrypted cursor expires after 30 minutes. Set an overall spending limit in Apify as well. Only one matching search runs concurrently per server instance. Keep `.env.local` local; it is ignored by Git. Supabase variables are only needed for the separate administrator workspace:
+Do not prefix these variables with `NEXT_PUBLIC_`. No provider is selected automatically after an error. Apify runs are capped at 30 posts (10 per gallery page), a 45-second actor timeout, and a $0.50 maximum actor charge per search. Load More reads the completed run's dataset and does not start another actor run; its encrypted cursor expires after 30 minutes. Set an overall spending limit in Apify as well. Only one matching search runs concurrently per server instance. Keep `.env.local` local; it is ignored by Git. Supabase variables are only needed for the separate administrator workspace:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or the legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
 
+Copy `.env.example` to `.env.local` for local development. The Meta token must belong to a Meta app with Instagram Graph API access for the configured Professional account. For local setup, verify `.env.local` remains ignored with `git check-ignore .env.local`.
+
 ### Deploy to Vercel
 
 1. Import this repository into Vercel and keep the detected Next.js framework and `npm run build` build command.
-2. Add `APIFY_API_TOKEN` in **Project Settings → Environment Variables** to enable the default provider. Add the optional Meta variables only if you intend to use Meta Graph API.
+2. Add `APIFY_API_TOKEN` in **Project Settings → Environment Variables** to enable Apify. Add each Meta account's matching ID and access token to enable its manual provider choice.
 3. Ensure the Meta app and account have the required Instagram Graph API permissions and public-content access before selecting Meta.
 4. Deploy or redeploy, then open the deployment root. It should show the public demo without Supabase variables.
 5. Test a hashtag and confirm the API response includes public media before presenting. Instagram may omit or expire media URLs, and its hashtag-discovery quota is account-wide.
 
 The public demo endpoint has a small in-memory per-client request limit. Vercel instances do not share that memory, so configure Vercel Firewall/rate limiting for `/api/demo/instagram/discover` before sharing the URL broadly. Do not treat the in-process limit as a global quota control.
 
+## Manual Instagram Test Dashboard
+
+The admin-only `/instagram-test` page uses the Instagram Graph API with four distinct accounts. Account 1 — Default is selected initially; choose a different account manually before searching. Failures never switch accounts. Configure these server-only variables:
+
+- `META_API_1_VERSION`, `META_API_1_BASE_URL`, `META_API_1_IG_USER_ID`, and `META_API_1_ACCESS_TOKEN` for Account 1 — Default.
+- `META_API_2_VERSION`, `META_API_2_BASE_URL`, `META_API_2_IG_USER_ID`, and `META_API_2_ACCESS_TOKEN` for Account 2.
+- `META_API_3_VERSION`, `META_API_3_BASE_URL`, `META_API_3_IG_USER_ID`, and `META_API_3_ACCESS_TOKEN` for Account 3.
+- `META_API_4_VERSION`, `META_API_4_BASE_URL`, `META_API_4_IG_USER_ID`, and `META_API_4_ACCESS_TOKEN` for Account 4.
+- `INSTAGRAM_MAX_HASHTAGS_PER_ACCOUNT=30` sets the local rolling seven-day estimate.
+
+Keep each access token paired with its matching Instagram User ID; all four IDs must be distinct. The Meta app and token must have the Instagram Graph API permissions and public-content access required for `ig_hashtag_search`, `recent_media`, and `top_media`. Keep all access tokens exclusively in server environment settings; they are never returned to the browser.
+
+To test local quota tracking in a non-production environment, temporarily set `INSTAGRAM_MAX_HASHTAGS_PER_ACCOUNT=1` and restart the server. Search one hashtag with an account, then explicitly choose another account for another search. Repeating an already tracked hashtag does not consume another local slot. Restore the limit to `30` after testing. A local quota estimate does not override Meta's account-level quota.
+
+Meta error code `18` with subcode `2207034` is treated as a confirmed hashtag resource limit (HTTP 400 is not retried). The affected account is cooled down for seven days within the current server process. Meta permission errors, invalid tokens, malformed requests, and configuration errors are reported for the selected provider and never trigger account switching. Each account's token must have the required permissions and access to its assigned Instagram account.
+
+After code `18` / subcode `2207034`, the affected account is skipped for seven days within the current server process rather than being retried on each manual request. Meta hashtag media requests use documented fields and do not request `username`, `owner`, or unsupported media fields. Pagination follows Meta's `paging.next` URL through short-lived server-side cursors bound to the hashtag and selected Instagram account; a cursor cannot be continued under another account. An explicitly invalid Meta cursor restarts that media edge once. Code 100 errors keep Meta's message, type, HTTP status, subcode, and trace ID for diagnosis instead of being automatically labeled as cursor errors.
+
+Code 190 authentication failures are not retried with the same token during the current process; replacing the configured token allows a new attempt. Only a token fingerprint is retained in memory, never the token itself. Each account has separate permission, authentication, and quota errors.
+
+Quota tracking is in-memory and per server process. It resets on restart, is not shared between deployment instances, and cannot confirm the actual Meta account quota; Meta's account-level rolling limit remains authoritative. Hashtag searches and media requests are manual only, results are temporary in the page, and this feature creates no tables or Supabase records.
+
 ## Dashboard behavior
 
 - The admin dashboard reads posts, hashtag relationships, hashtags, and moderation activity from the existing Supabase tables using the signed-in administrator's session.
 - After searching a hashtag in Hashtag Manager, administrators can open the returned recent Instagram results in Social Posts. These API results are temporary, read-only, and are not saved or moderated.
+- Social Integrations links to `/instagram-test`, a separate admin-only manual Graph API test dashboard. Hashtag lookup and recent/top media requests run only after a user action; the page does not poll, schedule, or fetch Meta data on load. Test results are held in browser memory and are not saved to Supabase.
 - Post totals use database counts. Platform distribution describes only the latest 100 loaded posts.
 - Approve, Reject, and Remove use the additive `moderate_social_post` RPC to update `social_posts` and append an entry to `social_moderation_logs` in one transaction. Removing a post sets its status to `removed`; it does not delete the database row. Review `supabase/migrations/20261123002000_atomic_social_post_moderation.sql` before applying it manually.
 - Administrators can create, edit, activate/deactivate, and delete hashtags. The foreign key may block deleting a hashtag already associated with posts.
 - The dedicated private `grace-social-wall-media` bucket stores admin-uploaded post attachments. The dashboard issues five-minute signed links after verifying administrator access.
-- All four social platform cards start as **Not connected**. OAuth, credentials, sync jobs, sync logs, and persisted workspace preferences are not implemented.
+- The public demo's Apify provider and existing administrator features remain separate from the manual three-account Instagram test. Facebook, X, and LinkedIn remain unconnected.
 - Reusable dashboard components are organized under `src/components/dashboard/`; Supabase reads are in `src/lib/dashboard/data.ts`.
 - Dashboard styles use global CSS in `src/app/globals.css`.
 

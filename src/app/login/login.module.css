@@ -36,6 +36,16 @@
   object-fit: contain;
 }
 
+.logoMark {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: #edf4fc;
+  color: #347ac5;
+  font-size: 20px;
+  font-weight: 750;
+}
+
 .brandName {
   color: #193958;
   font-size: 15px;

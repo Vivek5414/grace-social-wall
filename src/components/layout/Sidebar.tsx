@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import {
   Check,
   Activity,
@@ -67,24 +66,18 @@ export default function Sidebar({
       />
       <aside className={`sidebar ${isOpen ? "mobile-open" : ""}`}>
         <div className="brand">
-          <Image
-            className="brand-logo"
-            src="/grace-technologies-logo.png"
-            alt="Grace Technologies"
-            width={42}
-            height={42}
-          />
+          <span className="brand-logo" aria-hidden="true">G</span>
           <span className="brand-copy">
             <span className="brand-name">Grace Social Wall</span>
-            <span className="brand-caption">By Grace Technologies</span>
+            <span className="brand-caption">Social media workspace</span>
           </span>
         </div>
 
         <div className="workspace-switcher">
-          <span className="workspace-avatar">GT</span>
+          <span className="workspace-avatar">GSW</span>
           <span className="workspace-info">
-            <strong>Grace Technologies</strong>
-            <span>Grace Social Wall</span>
+            <strong>Grace Social Wall</strong>
+            <span>Workspace</span>
           </span>
         </div>
 
