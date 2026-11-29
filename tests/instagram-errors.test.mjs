@@ -189,7 +189,7 @@ test("classifies Meta hashtag resource-limit responses as rate limits", async ()
         assert.equal(error.details.metaSubcode, 2207034);
         assert.match(
           isolatedGraphApi.getInstagramGraphErrorMessage(error, "meta-api-1"),
-          /quota exhausted for Account 1 — Default/i,
+          /Meta's hashtag-search quota is exhausted for Account 1 — Default \(error 18\/2207034\).*rolling seven-day quota window/i,
         );
         return true;
       },
@@ -253,7 +253,7 @@ test("keeps a hashtag quota error on Account 1 until Account 2 is selected", asy
       ),
       (error) =>
         error instanceof isolatedGraphApi.InstagramRateLimitError &&
-        /Hashtag search quota exhausted for Account 1 — Default/.test(
+        /Meta's hashtag-search quota is exhausted for Account 1 — Default \(error 18\/2207034\)/.test(
           isolatedGraphApi.getInstagramGraphErrorMessage(error, "meta-api-1"),
         ),
     );

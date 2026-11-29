@@ -793,7 +793,7 @@ test("reports Account 3 authentication, permission, quota, version, and user ID 
       },
       status: 400,
       kind: "rate_limit",
-      message: /Hashtag search quota exhausted for Account 3/,
+      message: /Meta's hashtag-search quota is exhausted for Account 3 \(error 18\/2207034\)/,
     },
     {
       response: { code: 12, message: "Unsupported Graph API version." },
@@ -975,7 +975,7 @@ test("keeps Meta code 18 on Account 1 and reports Account 2 permission errors se
         assert.equal(error.code, "META_HASHTAG_QUOTA_EXHAUSTED");
         assert.equal(
           error.message,
-          "Hashtag search quota exhausted for Account 1 — Default. Please select another provider.",
+          "Meta's hashtag-search quota is exhausted for Account 1 — Default (error 18/2207034). Select another configured account or Apify, or wait for a slot to become available in Meta's rolling seven-day quota window.",
         );
         return true;
       },

@@ -328,7 +328,7 @@ export class InstagramProviderManager {
         provider.id,
         "rate_limit",
         META_RESOURCE_COOLDOWN_ERROR,
-        `Hashtag search quota exhausted for ${instagramProviderLabels[provider.id]}. Please select another provider.`,
+        `Meta's hashtag-search quota is exhausted for ${instagramProviderLabels[provider.id]} (error 18/2207034). Select another configured account or Apify, or wait for a slot to become available in Meta's rolling seven-day quota window.`,
         META_RESOURCE_LIMIT_CODE,
         400,
         META_RESOURCE_LIMIT_SUBCODE,

@@ -412,7 +412,7 @@ export function getInstagramGraphErrorMessage(
 
   if (error instanceof InstagramRateLimitError) {
     if (metaCode === 18 && metaSubcode === 2207034) {
-      return `Hashtag search quota exhausted for ${accountLabel}. Please select another provider.`;
+      return `Meta's hashtag-search quota is exhausted for ${accountLabel} (error 18/2207034). Select another configured account or Apify, or wait for a slot to become available in Meta's rolling seven-day quota window.`;
     }
     return `Instagram rate limit reached during ${endpoint}${status}${metaError}.${actualMessage}${diagnostics ? ` ${diagnostics}` : ""}`;
   }

@@ -228,7 +228,7 @@ function graphError(
   const providerLabel = instagramProviderLabels[environment.id];
   let message: string;
   if (metaCode === 18 && metaSubcode === 2207034) {
-    message = `Hashtag search quota exhausted for ${providerLabel}. Please select another provider.`;
+    message = `Meta's hashtag-search quota is exhausted for ${providerLabel} (error 18/2207034). Select another configured account or Apify, or wait for a slot to become available in Meta's rolling seven-day quota window.`;
   } else if (kind === "rate_limit") {
     message = `${providerLabel} reached a rate limit.`;
   } else if (kind === "authentication") {
