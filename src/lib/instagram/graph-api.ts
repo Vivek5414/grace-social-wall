@@ -86,7 +86,8 @@ interface GraphResponse {
 
 const mediaFields =
   "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,children{id,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp}";
-const hashtagMediaFields = "id,caption,media_type,media_url,permalink";
+const hashtagMediaFields =
+  "id,caption,media_type,media_url,permalink,children{id,media_type,media_url}";
 const requiredInstagramUserIds: Partial<
   Record<InstagramMetaProviderId, string>
 > = {
@@ -1009,7 +1010,7 @@ function parseMedia(value: unknown): InstagramDiscoveredMedia[] {
         previewUrl: safeInstagramMediaUrl(item.media_url),
         permalink: safeInstagramPermalink(item.permalink),
         timestamp: null,
-        children: [],
+        children: parseChildren(item.children, id),
         sources: [],
       },
     ];
@@ -1027,10 +1028,33 @@ function parseGraphPage(
   }
 
   const paging = isRecord(payload.paging) ? payload.paging : null;
+  const cursors = paging && isRecord(paging.cursors) ? paging.cursors : null;
+  const after = cursors ? safeString(cursors.after) : null;
+  const items = parseMedia(payload.data);
   return {
-    items: parseMedia(payload.data),
-    next: safeHashtagNextUrl(paging?.next, config, hashtagId, edge),
+    items,
+    next: items.length === 0
+      ? null
+      : safeHashtagNextUrl(paging?.next, config, hashtagId, edge) ??
+        (after && after.length <= 2_048
+          ? hashtagMediaPageUrl(config, hashtagId, edge, after).href
+          : null),
   };
+}
+
+function hashtagMediaPageUrl(
+  config: InstagramConfig,
+  hashtagId: string,
+  edge: "recent_media" | "top_media",
+  after?: string,
+): URL {
+  const parameters: Record<string, string> = {
+    user_id: config.userId,
+    fields: hashtagMediaFields,
+    limit: "10",
+  };
+  if (after) parameters.after = after;
+  return graphUrl(config, `${hashtagId}/${edge}`, parameters);
 }
 
 async function findHashtagId(
@@ -1072,11 +1096,7 @@ async function fetchMediaPage(
   edge: "recent_media" | "top_media",
   cursor?: string,
 ): Promise<GraphPage> {
-  const firstPageUrl = graphUrl(config, `${hashtagId}/${edge}`, {
-    user_id: config.userId,
-    fields: hashtagMediaFields,
-    limit: "10",
-  });
+  const firstPageUrl = hashtagMediaPageUrl(config, hashtagId, edge);
   let response: GraphResponse;
   if (cursor) {
     const nextUrl = getHashtagCursor(
@@ -1086,12 +1106,7 @@ async function fetchMediaPage(
       hashtagId,
       edge,
     );
-    try {
-      response = await graphGetUrl(config, nextUrl, edge);
-    } catch (error) {
-      if (!isInvalidCursorError(error)) throw error;
-      response = await graphGetUrl(config, firstPageUrl, edge);
-    }
+    response = await graphGetUrl(config, nextUrl, edge);
   } else {
     response = await graphGetUrl(config, firstPageUrl, edge);
   }

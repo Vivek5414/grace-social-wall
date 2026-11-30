@@ -948,21 +948,40 @@ test("uses the returned hashtag ID and only supported hashtag media fields", asy
     assert.equal(url.searchParams.get("user_id"), primaryUserId);
     assert.equal(
       url.searchParams.get("fields"),
-      "id,caption,media_type,media_url,permalink",
+      "id,caption,media_type,media_url,permalink,children{id,media_type,media_url}",
     );
     assert.equal(url.searchParams.has("access_token"), false);
     assert.equal(init.headers.Authorization, "Bearer test-primary-token");
+    const isRecent = url.pathname.endsWith("/recent_media");
     return Response.json({
       data: [
-        {
-          id: url.pathname.endsWith("/recent_media") ? "recent-id" : "top-id",
-          caption: "Meta-returned caption",
-          media_type: "IMAGE",
-          media_url: "https://scontent.cdninstagram.com/test.jpg",
-          permalink: "https://www.instagram.com/p/test-post/",
-          timestamp: "must-not-be-used",
-          username: "must-not-be-used",
-        },
+        isRecent
+          ? {
+              id: "recent-id",
+              caption: "Meta-returned caption",
+              media_type: "CAROUSEL_ALBUM",
+              permalink: "https://www.instagram.com/p/test-post/",
+              children: {
+                data: [
+                  {
+                    id: "recent-child-id",
+                    media_type: "IMAGE",
+                    media_url: "https://scontent.cdninstagram.com/test-child.jpg",
+                  },
+                ],
+              },
+              timestamp: "must-not-be-used",
+              username: "must-not-be-used",
+            }
+          : {
+              id: "top-id",
+              caption: "Meta-returned caption",
+              media_type: "IMAGE",
+              media_url: "https://scontent.cdninstagram.com/test.jpg",
+              permalink: "https://www.instagram.com/p/test-post/",
+              timestamp: "must-not-be-used",
+              username: "must-not-be-used",
+            },
       ],
     });
   };
@@ -998,6 +1017,13 @@ test("uses the returned hashtag ID and only supported hashtag media fields", asy
     assert.ok(result.media.every((post) => post.timestamp === null));
     assert.ok(result.media.every((post) => post.username === null));
     assert.ok(result.media.every((post) => post.likesCount === null));
+    const carousel = result.media.find((post) => post.id === "recent-id");
+    assert.equal(carousel.mediaUrl, null);
+    assert.equal(carousel.children[0].id, "recent-child-id");
+    assert.equal(
+      carousel.children[0].previewUrl,
+      "https://scontent.cdninstagram.com/test-child.jpg",
+    );
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnvironment();
@@ -1067,13 +1093,116 @@ test("uses the exact recent_media paging.next URL and binds cursors to their has
   }
 });
 
-test("restarts once after a confirmed invalid hashtag cursor", async () => {
+test("continues recent_media from paging.cursors.after when paging.next is absent", async () => {
+  const restoreEnvironment = configureTestEnvironment("test-primary-token");
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    requests.push(url);
+    if (url.pathname === "/v27.0/ig_hashtag_search") {
+      return Response.json({ data: [{ id: "987654321" }] });
+    }
+    if (url.pathname.endsWith("/recent_media")) {
+      if (url.searchParams.get("after") === "recent-after-only") {
+        return Response.json({
+          data: [{ id: "recent-page-two", media_type: "IMAGE" }],
+        });
+      }
+      return Response.json({
+        data: [{ id: "recent-page-one", media_type: "IMAGE" }],
+        paging: { cursors: { after: "recent-after-only" } },
+      });
+    }
+    return Response.json({ data: [{ id: "top-page-one", media_type: "IMAGE" }] });
+  };
+
+  try {
+    const firstPage = await graphApi.discoverInstagramHashtag("lemon", {
+      page: "initial",
+    });
+    assert.ok(firstPage.pagination.recentAfter);
+
+    const requestCountBeforeNextPage = requests.length;
+    const secondPage = await graphApi.discoverInstagramHashtag(
+      "lemon",
+      {
+        page: "next",
+        recentAfter: firstPage.pagination.recentAfter,
+      },
+    );
+
+    const nextRequests = requests.slice(requestCountBeforeNextPage);
+    assert.equal(nextRequests.length, 1);
+    assert.equal(nextRequests[0].pathname, "/v27.0/987654321/recent_media");
+    assert.equal(nextRequests[0].searchParams.get("after"), "recent-after-only");
+    assert.ok(
+      secondPage.media.some((post) => post.id === "recent-page-two"),
+    );
+    assert.equal(secondPage.pagination.recentAfter, null);
+    assert.equal(
+      requests.filter(({ pathname }) => pathname === "/v27.0/ig_hashtag_search")
+        .length,
+      1,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnvironment();
+  }
+});
+
+test("stops Recent pagination when Meta returns an empty page with a cursor", async () => {
+  const restoreEnvironment = configureTestEnvironment("test-primary-token");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname === "/v27.0/ig_hashtag_search") {
+      return Response.json({ data: [{ id: "987654321" }] });
+    }
+    if (url.pathname.endsWith("/recent_media")) {
+      if (url.searchParams.has("after")) {
+        return Response.json({
+          data: [],
+          paging: {
+            cursors: { after: "empty-page-after" },
+            next: "https://graph.facebook.com/v27.0/987654321/recent_media?user_id=17841463799146136&after=empty-page-after",
+          },
+        });
+      }
+      return Response.json({
+        data: [{ id: "recent-page-one", media_type: "IMAGE" }],
+        paging: { cursors: { after: "recent-after" } },
+      });
+    }
+    return Response.json({ data: [] });
+  };
+
+  try {
+    const firstPage = await graphApi.discoverInstagramHashtag("lemon", {
+      page: "initial",
+    });
+    const secondPage = await graphApi.discoverInstagramHashtag(
+      "lemon",
+      {
+        page: "next",
+        recentAfter: firstPage.pagination.recentAfter,
+      },
+    );
+
+    assert.deepEqual(secondPage.media, []);
+    assert.equal(secondPage.pagination.recentAfter, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnvironment();
+  }
+});
+
+test("surfaces an invalid hashtag cursor without silently restarting page one", async () => {
   const restoreEnvironment = configureTestEnvironment("test-primary-token");
   const originalFetch = globalThis.fetch;
   const nextUrl =
     "https://graph.facebook.com/v27.0/987654321/recent_media?user_id=17841463799146136&fields=id%2Ccaption%2Cmedia_type%2Cmedia_url%2Cpermalink&after=expired";
   const requests = [];
-  let firstRecentRequest = true;
   globalThis.fetch = async (input) => {
     const rawUrl = String(input);
     const url = new URL(rawUrl);
@@ -1094,14 +1223,10 @@ test("restarts once after a confirmed invalid hashtag cursor", async () => {
       );
     }
     if (url.pathname.endsWith("/recent_media")) {
-      if (firstRecentRequest) {
-        firstRecentRequest = false;
-        return Response.json({
-          data: [{ id: "page-one", media_type: "IMAGE" }],
-          paging: { next: nextUrl },
-        });
-      }
-      return Response.json({ data: [{ id: "restarted", media_type: "IMAGE" }] });
+      return Response.json({
+        data: [{ id: "page-one", media_type: "IMAGE" }],
+        paging: { next: nextUrl },
+      });
     }
     return Response.json({ data: [] });
   };
@@ -1111,10 +1236,15 @@ test("restarts once after a confirmed invalid hashtag cursor", async () => {
       page: "initial",
     });
     assert.ok(firstPage.pagination.recentAfter);
-    const restartedPage = await graphApi.discoverInstagramHashtag("lemon", {
-      page: "next",
-      recentAfter: firstPage.pagination.recentAfter,
-    });
+    await assert.rejects(
+      graphApi.discoverInstagramHashtag("lemon", {
+        page: "next",
+        recentAfter: firstPage.pagination.recentAfter,
+      }),
+      (error) =>
+        error instanceof graphApi.InstagramGraphApiError &&
+        error.details.metaMessage === "Invalid after cursor",
+    );
 
     assert.equal(requests.filter((url) => url === nextUrl).length, 1);
     assert.equal(
@@ -1123,9 +1253,8 @@ test("restarts once after a confirmed invalid hashtag cursor", async () => {
           new URL(rawUrl).pathname ===
           "/v27.0/987654321/recent_media",
       ).length,
-      3,
+      2,
     );
-    assert.ok(restartedPage.media.some((post) => post.id === "restarted"));
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnvironment();

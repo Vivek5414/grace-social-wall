@@ -187,14 +187,23 @@ export default function InstagramHashtagDiscovery({
           ),
       });
       if (!cursors) setActiveSearch(search);
-      setWarnings(result.warnings);
+      setWarnings(
+        cursors && result.media.length === 0 && result.warnings.length === 0
+          ? [{
+              source: selectedSource,
+              message: `No additional ${selectedSource} posts were returned.`,
+            }]
+          : result.warnings,
+      );
       setPagination((current) => {
         const failedSources = new Set(result.warnings.map((warning) => warning.source));
+        const requestedRecent = !cursors || Boolean(cursors.recentAfter);
+        const requestedTop = !cursors || Boolean(cursors.topAfter);
         return {
-          recentAfter: failedSources.has("recent")
+          recentAfter: failedSources.has("recent") || !requestedRecent
             ? current.recentAfter
             : result.pagination.recentAfter,
-          topAfter: failedSources.has("top")
+          topAfter: failedSources.has("top") || !requestedTop
             ? current.topAfter
             : result.pagination.topAfter,
         };
@@ -206,7 +215,16 @@ export default function InstagramHashtagDiscovery({
           ? requestError.message
           : "Instagram discovery failed.",
       );
-      if (!cursors) {
+      if (
+        cursors &&
+        requestError instanceof Error &&
+        /pagination cursor/i.test(requestError.message)
+      ) {
+        setPagination((current) => ({
+          recentAfter: cursors.recentAfter ? null : current.recentAfter,
+          topAfter: cursors.topAfter ? null : current.topAfter,
+        }));
+      } else if (!cursors) {
         setActiveSearch(null);
         setResultProvider(null);
         setActiveAccountId(null);
@@ -257,10 +275,10 @@ export default function InstagramHashtagDiscovery({
   const hasMore = Boolean(
     selectedSource === "recent" ? pagination.recentAfter : pagination.topAfter,
   );
-  const nextCursors = {
-    recentAfter: pagination.recentAfter,
-    topAfter: pagination.topAfter,
-  };
+  const nextCursors =
+    selectedSource === "recent"
+      ? { recentAfter: pagination.recentAfter, topAfter: null }
+      : { recentAfter: null, topAfter: pagination.topAfter };
 
   return (
     <section className="content-panel instagram-discovery" aria-label="Instagram hashtag discovery">
@@ -418,7 +436,7 @@ export default function InstagramHashtagDiscovery({
               )}
               {hashtagId && <> · Hashtag ID: <strong>{hashtagId}</strong></>}
             </span>
-            <span>{media.length} unique posts loaded</span>
+            <span>{visibleMedia.length} unique {selectedSource} posts loaded</span>
           </div>
         )}
         {onOpenRecentFeed && media.some((post) => post.sources.includes("recent")) && (
