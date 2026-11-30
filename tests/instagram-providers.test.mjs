@@ -184,8 +184,9 @@ test("the public selector exposes all providers and reuses the active provider f
   assert.match(labels, /"meta-api-2": "Account 2"/);
   assert.match(labels, /"meta-api-3": "Account 3"/);
   assert.match(labels, /"meta-api-4": "Account 4"/);
+  assert.match(labels, /"meta-api-5": "Account 5"/);
   assert.match(labels, /apify: "Apify"/);
-  for (const provider of ["meta-api-1", "meta-api-2", "meta-api-3", "meta-api-4", "apify"]) {
+  for (const provider of ["meta-api-1", "meta-api-2", "meta-api-3", "meta-api-4", "meta-api-5", "apify"]) {
     assert.match(component, new RegExp(`value="${provider}"`));
   }
   assert.match(component, /useState<InstagramDiscoveryProviderId>\("meta-api-1"\)/);
@@ -198,6 +199,13 @@ test("the public selector exposes all providers and reuses the active provider f
   );
   assert.match(discoveryRoute, /parameters\.get\("provider"\) \?\? "meta-api-1"/);
   assert.doesNotMatch(discoveryRoute, /parameters\.get\("provider"\) \?\? "apify"/);
+
+  const testDashboard = await readFile(
+    new URL("../src/components/instagram/InstagramTestDashboard.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(testDashboard, /value="meta-api-5"/);
+  assert.match(testDashboard, /value === "meta-api-5"/);
 });
 
 test("searches only the explicitly selected Meta provider", async () => {
