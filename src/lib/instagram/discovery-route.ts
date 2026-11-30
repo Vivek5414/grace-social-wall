@@ -12,6 +12,7 @@ import {
   metaApi2InstagramProvider,
   metaApi3InstagramProvider,
   metaApi4InstagramProvider,
+  metaApi5InstagramProvider,
 } from "@/lib/instagram/meta-provider";
 import { instagramProviderLabels } from "@/lib/instagram/provider-labels";
 import { InstagramProviderError } from "@/lib/instagram/provider-contract";
@@ -41,7 +42,8 @@ function providerId(value: string | null): value is InstagramDiscoveryProviderId
     value === "meta-api-1" ||
     value === "meta-api-2" ||
     value === "meta-api-3" ||
-    value === "meta-api-4";
+    value === "meta-api-4" ||
+    value === "meta-api-5";
 }
 
 const providers: Record<InstagramDiscoveryProviderId, InstagramHashtagProvider> = {
@@ -50,6 +52,7 @@ const providers: Record<InstagramDiscoveryProviderId, InstagramHashtagProvider> 
   "meta-api-2": metaApi2InstagramProvider,
   "meta-api-3": metaApi3InstagramProvider,
   "meta-api-4": metaApi4InstagramProvider,
+  "meta-api-5": metaApi5InstagramProvider,
 };
 
 function providerErrorMessage(

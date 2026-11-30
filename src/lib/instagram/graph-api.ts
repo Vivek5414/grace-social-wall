@@ -93,6 +93,7 @@ const requiredInstagramUserIds: Partial<
   "meta-api-1": "17841463799146136",
   "meta-api-2": "17841475164391623",
   "meta-api-3": "17841439715991861",
+  "meta-api-5": "17841428970425056",
 };
 const mediaHosts = ["cdninstagram.com", "fbcdn.net", "fbsbx.com"];
 const rateLimitCodes = new Set([4, 17, 32, 613, 80002]);
@@ -202,7 +203,7 @@ function getConfig(
     );
   }
 
-  const configuredIds = ["1", "2", "3", "4"]
+  const configuredIds = ["1", "2", "3", "4", "5"]
     .map((number) => process.env[`META_API_${number}_IG_USER_ID`]?.trim())
     .filter((configuredId): configuredId is string => Boolean(configuredId));
   if (userId && configuredIds.filter((configuredId) => configuredId === userId).length > 1) {

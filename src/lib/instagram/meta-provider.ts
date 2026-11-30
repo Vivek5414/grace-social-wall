@@ -47,3 +47,5 @@ export const metaApi3InstagramProvider =
   createMetaInstagramProvider("meta-api-3");
 export const metaApi4InstagramProvider =
   createMetaInstagramProvider("meta-api-4");
+export const metaApi5InstagramProvider =
+  createMetaInstagramProvider("meta-api-5");

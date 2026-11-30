@@ -56,7 +56,8 @@ function isMetaProviderId(value: string): value is InstagramProviderId {
   return value === "meta-api-1" ||
     value === "meta-api-2" ||
     value === "meta-api-3" ||
-    value === "meta-api-4";
+    value === "meta-api-4" ||
+    value === "meta-api-5";
 }
 
 function healthLabel(
@@ -363,6 +364,7 @@ export default function InstagramTestDashboard({
             <option value="meta-api-2">{instagramProviderLabels["meta-api-2"]}</option>
             <option value="meta-api-3">{instagramProviderLabels["meta-api-3"]}</option>
             <option value="meta-api-4">{instagramProviderLabels["meta-api-4"]}</option>
+            <option value="meta-api-5">{instagramProviderLabels["meta-api-5"]}</option>
           </select>
           <label className="sr-only" htmlFor="instagram-test-hashtag">
             Hashtag

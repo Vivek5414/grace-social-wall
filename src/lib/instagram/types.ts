@@ -3,7 +3,8 @@ export type InstagramMetaProviderId =
   | "meta-api-1"
   | "meta-api-2"
   | "meta-api-3"
-  | "meta-api-4";
+  | "meta-api-4"
+  | "meta-api-5";
 export type InstagramDiscoveryProviderId =
   | "apify"
   | InstagramMetaProviderId;

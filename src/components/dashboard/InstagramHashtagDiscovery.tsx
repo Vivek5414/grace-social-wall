@@ -47,6 +47,7 @@ function isProviderId(value: string): value is InstagramDiscoveryProviderId {
     value === "meta-api-2" ||
     value === "meta-api-3" ||
     value === "meta-api-4" ||
+    value === "meta-api-5" ||
     value === "apify";
 }
 
@@ -312,6 +313,7 @@ export default function InstagramHashtagDiscovery({
               <option value="meta-api-2">{instagramProviderLabels["meta-api-2"]}</option>
               <option value="meta-api-3">{instagramProviderLabels["meta-api-3"]}</option>
               <option value="meta-api-4">{instagramProviderLabels["meta-api-4"]}</option>
+              <option value="meta-api-5">{instagramProviderLabels["meta-api-5"]}</option>
               <option value="apify">{instagramProviderLabels.apify}</option>
             </select>
             {publicDemo && (

@@ -30,13 +30,14 @@ export async function GET(request: Request) {
     (provider !== "meta-api-1" &&
       provider !== "meta-api-2" &&
       provider !== "meta-api-3" &&
-      provider !== "meta-api-4")
+      provider !== "meta-api-4" &&
+      provider !== "meta-api-5")
   ) {
     return instagramJson(
       {
         error: {
           code: "INVALID_HASHTAG_REQUEST",
-          message: "Provide a hashtag and select Account 1 — Default, Account 2, Account 3, or Account 4.",
+          message: "Provide a hashtag and select Account 1 — Default, Account 2, Account 3, Account 4, or Account 5.",
         },
       },
       400,

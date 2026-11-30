@@ -12,7 +12,8 @@ function isProviderId(value: string | null): value is InstagramProviderId {
   return value === "meta-api-1" ||
     value === "meta-api-2" ||
   value === "meta-api-3" ||
-  value === "meta-api-4";
+  value === "meta-api-4" ||
+  value === "meta-api-5";
 }
 
 export async function GET(request: Request) {
