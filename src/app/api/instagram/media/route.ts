@@ -1,20 +1,33 @@
 import { instagramProviderManager } from "@/lib/instagram/providers/instance";
 import { instagramTestErrorResponse } from "@/lib/instagram/providers/route-response";
 import type { InstagramProviderId } from "@/lib/instagram/providers/types";
+
+type ProviderSelection = InstagramProviderId | "automatic";
+
+function isProviderSelection(value: string | null): value is ProviderSelection {
+  return value === "automatic" ||
+    value === "meta-api-1" ||
+    value === "meta-api-2" ||
+    value === "meta-api-3" ||
+    value === "meta-api-4" ||
+    value === "meta-api-5";
+}
+
+function isMetaProviderId(
+  value: string | null,
+): value is InstagramProviderId {
+  return value === "meta-api-1" ||
+    value === "meta-api-2" ||
+    value === "meta-api-3" ||
+    value === "meta-api-4" ||
+    value === "meta-api-5";
+}
 import {
   authorizeInstagramAdmin,
   instagramJson,
   instagramRateLimit,
   isSameOriginRequest,
 } from "@/lib/instagram/http";
-
-function isProviderId(value: string | null): value is InstagramProviderId {
-  return value === "meta-api-1" ||
-    value === "meta-api-2" ||
-  value === "meta-api-3" ||
-  value === "meta-api-4" ||
-  value === "meta-api-5";
-}
 
 export async function GET(request: Request) {
   if (!isSameOriginRequest(request)) {
@@ -33,11 +46,14 @@ export async function GET(request: Request) {
   const search = new URL(request.url).searchParams;
   const hashtag = search.get("q");
   const provider = search.get("provider");
+  const activeProvider = search.get("activeProvider");
   const kind = search.get("kind");
   if (
     !hashtag ||
     hashtag.length > 120 ||
-    !isProviderId(provider) ||
+    !isProviderSelection(provider) ||
+    (activeProvider !== null && !isMetaProviderId(activeProvider)) ||
+    (provider === "automatic" && !isMetaProviderId(activeProvider)) ||
     (kind !== "recent" && kind !== "top")
   ) {
     return instagramJson(
@@ -56,6 +72,7 @@ export async function GET(request: Request) {
       hashtag,
       provider,
       kind,
+      isMetaProviderId(activeProvider) ? activeProvider : undefined,
     );
     return instagramJson(result);
   } catch (error) {

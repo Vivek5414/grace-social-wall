@@ -1,5 +1,6 @@
 ﻿export const instagramProviderLabels = {
-  "meta-api-1": "Account 1 — Default",
+  automatic: "Automatic (Recommended)",
+  "meta-api-1": "Account 1",
   "meta-api-2": "Account 2",
   "meta-api-3": "Account 3",
   "meta-api-4": "Account 4",

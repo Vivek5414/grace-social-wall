@@ -6,6 +6,20 @@ import {
   instagramRateLimit,
   isSameOriginRequest,
 } from "@/lib/instagram/http";
+import type { InstagramProviderId } from "@/lib/instagram/providers/types";
+
+type ProviderSelection = InstagramProviderId | "automatic";
+
+function isProviderSelection(
+  value: string | null,
+): value is ProviderSelection {
+  return value === "automatic" ||
+    value === "meta-api-1" ||
+    value === "meta-api-2" ||
+    value === "meta-api-3" ||
+    value === "meta-api-4" ||
+    value === "meta-api-5";
+}
 
 export async function GET(request: Request) {
   if (!isSameOriginRequest(request)) {
@@ -27,17 +41,13 @@ export async function GET(request: Request) {
   if (
     !hashtag ||
     hashtag.length > 120 ||
-    (provider !== "meta-api-1" &&
-      provider !== "meta-api-2" &&
-      provider !== "meta-api-3" &&
-      provider !== "meta-api-4" &&
-      provider !== "meta-api-5")
+    !isProviderSelection(provider)
   ) {
     return instagramJson(
       {
         error: {
           code: "INVALID_HASHTAG_REQUEST",
-          message: "Provide a hashtag and select Account 1 — Default, Account 2, Account 3, Account 4, or Account 5.",
+          message: "Provide a hashtag and select Automatic or one of Accounts 1–5.",
         },
       },
       400,

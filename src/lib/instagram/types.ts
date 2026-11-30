@@ -8,6 +8,9 @@ export type InstagramMetaProviderId =
 export type InstagramDiscoveryProviderId =
   | "apify"
   | InstagramMetaProviderId;
+export type InstagramProviderSelection =
+  | "automatic"
+  | InstagramDiscoveryProviderId;
 export type InstagramDateRange = "24h" | "7d" | "30d";
 
 export interface InstagramMediaAsset {
@@ -33,6 +36,8 @@ export interface InstagramDiscoveredMedia {
 
 export interface InstagramDiscoveryResponse {
   provider: InstagramDiscoveryProviderId;
+  automatic?: boolean;
+  fallbackFrom?: InstagramMetaProviderId | null;
   activeAccountId?: string | null;
   hashtag: string;
   dateRange: InstagramDateRange;

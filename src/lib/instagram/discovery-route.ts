@@ -6,6 +6,8 @@ import {
   InstagramRateLimitError,
   getInstagramGraphErrorMessage,
 } from "@/lib/instagram/graph-api";
+import { instagramProviderManager } from "@/lib/instagram/providers/instance";
+import { InstagramAutomaticFallbackError } from "@/lib/instagram/providers/provider-manager";
 import { apifyInstagramProvider } from "@/lib/instagram/apify-provider";
 import {
   metaApi1InstagramProvider,
@@ -20,6 +22,8 @@ import type { InstagramHashtagProvider } from "@/lib/instagram/provider-contract
 import type {
   InstagramDateRange,
   InstagramDiscoveryProviderId,
+  InstagramMetaProviderId,
+  InstagramProviderSelection,
 } from "@/lib/instagram/types";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -46,6 +50,22 @@ function providerId(value: string | null): value is InstagramDiscoveryProviderId
     value === "meta-api-5";
 }
 
+function providerSelection(
+  value: string | null,
+): value is InstagramProviderSelection {
+  return value === "automatic" || providerId(value);
+}
+
+function metaProviderId(
+  value: string | null,
+): value is InstagramMetaProviderId {
+  return value === "meta-api-1" ||
+    value === "meta-api-2" ||
+    value === "meta-api-3" ||
+    value === "meta-api-4" ||
+    value === "meta-api-5";
+}
+
 const providers: Record<InstagramDiscoveryProviderId, InstagramHashtagProvider> = {
   apify: apifyInstagramProvider,
   "meta-api-1": metaApi1InstagramProvider,
@@ -56,11 +76,21 @@ const providers: Record<InstagramDiscoveryProviderId, InstagramHashtagProvider> 
 };
 
 function providerErrorMessage(
-  provider: InstagramDiscoveryProviderId,
+  provider: InstagramProviderSelection,
   message: string,
 ): string {
   const label = instagramProviderLabels[provider];
   return message.includes(label) ? message : `${label}: ${message}`;
+}
+
+function hasFallbackWorthyWarning(
+  result: Awaited<ReturnType<InstagramHashtagProvider["search"]>>,
+): boolean {
+  return result.warnings.some(({ message }) =>
+    /\brate limit\b|HTTP\s+(?:401|403|408|425|429|5\d\d)\b|Meta code (?:190|200)\b/i.test(
+      message,
+    ),
+  );
 }
 
 export async function handleInstagramProviderDiscoveryRequest(
@@ -68,7 +98,9 @@ export async function handleInstagramProviderDiscoveryRequest(
 ): Promise<Response> {
   const parameters = new URL(request.url).searchParams;
   const hashtag = (parameters.get("hashtag") ?? "").trim().replace(/^#/, "");
-  const requestedProvider = parameters.get("provider") ?? "meta-api-1";
+  const requestedProvider = parameters.get("provider") ?? "automatic";
+  const activeProvider = parameters.get("activeProvider");
+  const automatic = requestedProvider === "automatic";
   const requestedDateRange = parameters.get("dateRange") ?? "24h";
   const page = parameters.get("page") === "next" ? "next" : "initial";
   const recentAfter = parameters.get("recentAfter");
@@ -78,8 +110,10 @@ export async function handleInstagramProviderDiscoveryRequest(
     !hashtag ||
     hashtag.length > 100 ||
     !/^[A-Za-z0-9._-]+$/u.test(hashtag) ||
-    !providerId(requestedProvider) ||
+    !providerSelection(requestedProvider) ||
     !dateRange(requestedDateRange) ||
+    (activeProvider !== null && !metaProviderId(activeProvider)) ||
+    (automatic && page === "next" && !metaProviderId(activeProvider)) ||
     (parameters.has("page") && page !== "next") ||
     (recentAfter !== null && !validCursor(recentAfter)) ||
     (topAfter !== null && !validCursor(topAfter)) ||
@@ -104,23 +138,76 @@ export async function handleInstagramProviderDiscoveryRequest(
     );
   }
 
-  const provider = providers[requestedProvider];
-
+  let attemptedProvider: InstagramMetaProviderId =
+    automatic && metaProviderId(activeProvider)
+      ? activeProvider
+      : "meta-api-1";
   try {
-    const result = await provider.search({
+    if (automatic) {
+      const execution = await instagramProviderManager.runWithAutomaticFallback(
+        async (provider, isFallback) => {
+          attemptedProvider = provider;
+          const result = await providers[provider].search({
+            hashtag,
+            dateRange: requestedDateRange,
+            page: page === "next" && !isFallback ? "next" : "initial",
+            recentAfter: page === "next" && !isFallback &&
+                validCursor(recentAfter)
+              ? recentAfter
+              : undefined,
+            topAfter: page === "next" && !isFallback &&
+                validCursor(topAfter)
+              ? topAfter
+              : undefined,
+          });
+          if (hasFallbackWorthyWarning(result)) {
+            throw new InstagramProviderError(
+              503,
+              "The selected Instagram account could not complete all media requests.",
+            );
+          }
+          return result;
+        },
+        {
+          startProvider: metaProviderId(activeProvider)
+            ? activeProvider
+            : undefined,
+          retryCursorErrors: page === "next",
+        },
+      );
+      return jsonResponse({
+        ...execution.value,
+        automatic: true,
+        fallbackFrom: execution.fallbackFrom,
+      });
+    }
+
+    const result = await providers[requestedProvider].search({
       hashtag,
       dateRange: requestedDateRange,
       page,
       recentAfter: validCursor(recentAfter) ? recentAfter : undefined,
       topAfter: validCursor(topAfter) ? topAfter : undefined,
     });
-    return jsonResponse(result);
+    return jsonResponse({ ...result, automatic: false, fallbackFrom: null });
   } catch (error) {
+    if (error instanceof InstagramAutomaticFallbackError) {
+      return jsonResponse(
+        {
+          provider: "automatic",
+          error: "All configured Meta API accounts are temporarily unavailable. Try again later.",
+        },
+        503,
+      );
+    }
     if (error instanceof InstagramConfigurationError) {
       return jsonResponse(
         {
           provider: requestedProvider,
-          error: providerErrorMessage(requestedProvider, error.message),
+          error: providerErrorMessage(
+            automatic ? attemptedProvider : requestedProvider,
+            error.message,
+          ),
         },
         503,
       );
@@ -129,7 +216,10 @@ export async function handleInstagramProviderDiscoveryRequest(
       return jsonResponse(
         {
           provider: requestedProvider,
-          error: providerErrorMessage(requestedProvider, error.message),
+          error: providerErrorMessage(
+            automatic ? attemptedProvider : requestedProvider,
+            error.message,
+          ),
         },
         400,
       );
@@ -148,10 +238,13 @@ export async function handleInstagramProviderDiscoveryRequest(
         {
           provider: requestedProvider,
           error: providerErrorMessage(
-            requestedProvider,
+            automatic ? attemptedProvider : requestedProvider,
             requestedProvider === "apify"
               ? "Instagram Graph API request failed."
-              : getInstagramGraphErrorMessage(error, requestedProvider),
+              : getInstagramGraphErrorMessage(
+                  error,
+                  automatic ? attemptedProvider : requestedProvider,
+                ),
           ),
         },
         429,
@@ -162,10 +255,13 @@ export async function handleInstagramProviderDiscoveryRequest(
         {
           provider: requestedProvider,
           error: providerErrorMessage(
-            requestedProvider,
+            automatic ? attemptedProvider : requestedProvider,
             requestedProvider === "apify"
               ? "Instagram Graph API request failed."
-              : getInstagramGraphErrorMessage(error, requestedProvider),
+              : getInstagramGraphErrorMessage(
+                  error,
+                  automatic ? attemptedProvider : requestedProvider,
+                ),
           ),
         },
         502,
@@ -179,7 +275,7 @@ export async function handleInstagramProviderDiscoveryRequest(
       {
         provider: requestedProvider,
         error: providerErrorMessage(
-          requestedProvider,
+          automatic ? attemptedProvider : requestedProvider,
           "Instagram discovery failed. Try again later.",
         ),
       },

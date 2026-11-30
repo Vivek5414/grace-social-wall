@@ -56,6 +56,12 @@ const managerModule = await loadTypeScriptModule(
 const typeModule = await loadTypeScriptModule(
   "../src/lib/instagram/providers/types.ts",
 );
+const graphApiModule = await loadTypeScriptModule(
+  "../src/lib/instagram/graph-api.ts",
+);
+const mediaMergeModule = await loadTypeScriptModule(
+  "../src/lib/instagram/media-merge.ts",
+);
 
 const providerEnvKeys = [
   "META_API_1_VERSION",
@@ -74,6 +80,10 @@ const providerEnvKeys = [
   "META_API_4_BASE_URL",
   "META_API_4_IG_USER_ID",
   "META_API_4_ACCESS_TOKEN",
+  "META_API_5_VERSION",
+  "META_API_5_BASE_URL",
+  "META_API_5_IG_USER_ID",
+  "META_API_5_ACCESS_TOKEN",
   "INSTAGRAM_API_FALLBACK_ENABLED",
   "INSTAGRAM_MAX_HASHTAGS_PER_ACCOUNT",
 ];
@@ -116,10 +126,11 @@ function configureEnvironment(overrides = {}) {
 function makeProvider(id, accountId, handlers = {}) {
   const calls = { searches: [], media: [] };
   const labels = {
-    "meta-api-1": "Account 1 — Default",
+    "meta-api-1": "Account 1",
     "meta-api-2": "Account 2",
     "meta-api-3": "Account 3",
     "meta-api-4": "Account 4",
+    "meta-api-5": "Account 5",
   };
   const provider = {
     id,
@@ -180,16 +191,17 @@ test("the public selector exposes all providers and reuses the active provider f
     new URL("../src/lib/instagram/provider-labels.ts", import.meta.url),
     "utf8",
   );
-  assert.match(labels, /"meta-api-1": "Account 1 — Default"/);
+  assert.match(labels, /"meta-api-1": "Account 1"/);
   assert.match(labels, /"meta-api-2": "Account 2"/);
   assert.match(labels, /"meta-api-3": "Account 3"/);
   assert.match(labels, /"meta-api-4": "Account 4"/);
   assert.match(labels, /"meta-api-5": "Account 5"/);
+  assert.match(labels, /automatic: "Automatic \(Recommended\)"/);
   assert.match(labels, /apify: "Apify"/);
-  for (const provider of ["meta-api-1", "meta-api-2", "meta-api-3", "meta-api-4", "meta-api-5", "apify"]) {
+  for (const provider of ["automatic", "meta-api-1", "meta-api-2", "meta-api-3", "meta-api-4", "meta-api-5", "apify"]) {
     assert.match(component, new RegExp(`value="${provider}"`));
   }
-  assert.match(component, /useState<InstagramDiscoveryProviderId>\("meta-api-1"\)/);
+  assert.match(component, /useState<InstagramProviderSelection>\("automatic"\)/);
   assert.match(component, /parameters\.set\("provider", search\.provider\)/);
   assert.match(component, /void discover\(activeSearch, nextCursors\)/);
   assert.match(component, /setPagination\(\{ recentAfter: null, topAfter: null \}\)/);
@@ -197,15 +209,21 @@ test("the public selector exposes all providers and reuses the active provider f
     new URL("../src/lib/instagram/discovery-route.ts", import.meta.url),
     "utf8",
   );
-  assert.match(discoveryRoute, /parameters\.get\("provider"\) \?\? "meta-api-1"/);
+  assert.match(discoveryRoute, /parameters\.get\("provider"\) \?\? "automatic"/);
   assert.doesNotMatch(discoveryRoute, /parameters\.get\("provider"\) \?\? "apify"/);
+  assert.match(discoveryRoute, /page: page === "next" && !isFallback \? "next" : "initial"/);
+  assert.match(discoveryRoute, /retryCursorErrors: page === "next"/);
 
   const testDashboard = await readFile(
     new URL("../src/components/instagram/InstagramTestDashboard.tsx", import.meta.url),
     "utf8",
   );
   assert.match(testDashboard, /value="meta-api-5"/);
+  assert.match(testDashboard, /value="automatic"/);
+  assert.match(testDashboard, /useState<InstagramProviderSelection>\("automatic"\)/);
+  assert.match(testDashboard, /value="apify"/);
   assert.match(testDashboard, /value === "meta-api-5"/);
+  assert.match(testDashboard, /activeProvider", selected\.activeProvider/);
 });
 
 test("searches only the explicitly selected Meta provider", async () => {
@@ -228,6 +246,441 @@ test("searches only the explicitly selected Meta provider", async () => {
   assert.equal(secondaryResult.provider, "meta-api-2");
   assert.deepEqual(primary.calls.searches, ["gracecommunity"]);
   assert.deepEqual(secondary.calls.searches, ["gracecommunity"]);
+});
+
+test("manual Account 3 never switches when another account could succeed", async () => {
+  const account1 = makeProvider("meta-api-1", "1001");
+  const account2 = makeProvider("meta-api-2", "2002");
+  const account3 = makeProvider("meta-api-3", "3003", {
+    search() {
+      throw new typeModule.InstagramProviderError(
+        "meta-api-3",
+        "authentication",
+        "INVALID_TOKEN",
+        "Account 3 rejected its access token.",
+      );
+    },
+  });
+  const account4 = makeProvider("meta-api-4", "4004");
+  const manager = managerModule.createInstagramProviderManager([
+    account1.provider,
+    account2.provider,
+    account3.provider,
+    account4.provider,
+  ]);
+
+  await assert.rejects(
+    manager.searchHashtag("manual_account_three", "meta-api-3"),
+    { code: "INVALID_TOKEN" },
+  );
+  assert.deepEqual(account1.calls.searches, []);
+  assert.deepEqual(account2.calls.searches, []);
+  assert.deepEqual(account3.calls.searches, ["manual_account_three"]);
+  assert.deepEqual(account4.calls.searches, []);
+});
+
+test("Automatic uses Account 1 when it succeeds", async () => {
+  const accounts = ["meta-api-1", "meta-api-2", "meta-api-3"].map(
+    (id, index) => makeProvider(id, `account-${index + 1}`),
+  );
+  const manager = managerModule.createInstagramProviderManager(
+    accounts.map(({ provider }) => provider),
+  );
+
+  const result = await manager.searchHashtag("automatic_success", "automatic");
+
+  assert.equal(result.provider, "meta-api-1");
+  assert.equal(result.automatic, true);
+  assert.equal(result.fallbackFrom, null);
+  assert.deepEqual(accounts.map(({ calls }) => calls.searches), [
+    ["automatic_success"],
+    [],
+    [],
+  ]);
+});
+
+test("Automatic falls back sequentially from Account 1 to Account 2", async () => {
+  const primary = makeProvider("meta-api-1", "1001", {
+    search() {
+      throw new typeModule.InstagramProviderError(
+        "meta-api-1",
+        "rate_limit",
+        "META_RATE_LIMITED",
+        "Meta rate limit reached.",
+      );
+    },
+  });
+  const secondary = makeProvider("meta-api-2", "2002");
+  const tertiary = makeProvider("meta-api-3", "3003");
+  const manager = managerModule.createInstagramProviderManager([
+    primary.provider,
+    secondary.provider,
+    tertiary.provider,
+  ]);
+
+  const result = await manager.searchHashtag("automatic_fallback", "automatic");
+
+  assert.equal(result.provider, "meta-api-2");
+  assert.equal(result.fallbackFrom, "meta-api-1");
+  assert.deepEqual(primary.calls.searches, ["automatic_fallback"]);
+  assert.deepEqual(secondary.calls.searches, ["automatic_fallback"]);
+  assert.deepEqual(tertiary.calls.searches, []);
+});
+
+test("Automatic tries Accounts 1 and 2 before succeeding with Account 3", async () => {
+  const accounts = ["meta-api-1", "meta-api-2", "meta-api-3"].map(
+    (id, index) => makeProvider(id, `account-${index + 1}`, {
+      search() {
+        if (id !== "meta-api-3") {
+          throw new typeModule.InstagramProviderError(
+            id,
+            "network",
+            "NETWORK_FAILURE",
+            "Network request failed.",
+          );
+        }
+        return "hashtag-account-3";
+      },
+    }),
+  );
+  const manager = managerModule.createInstagramProviderManager(
+    accounts.map(({ provider }) => provider),
+  );
+
+  const result = await manager.searchHashtag("third_account", "automatic");
+
+  assert.equal(result.provider, "meta-api-3");
+  assert.equal(result.fallbackFrom, "meta-api-1");
+  assert.deepEqual(accounts.map(({ calls }) => calls.searches), [
+    ["third_account"],
+    ["third_account"],
+    ["third_account"],
+  ]);
+});
+
+test("Automatic reports failure after trying all five Meta accounts", async () => {
+  const accounts = ["meta-api-1", "meta-api-2", "meta-api-3", "meta-api-4", "meta-api-5"]
+    .map((id, index) => makeProvider(id, `account-${index + 1}`, {
+      search() {
+        throw new typeModule.InstagramProviderError(
+          id,
+          "timeout",
+          "REQUEST_TIMEOUT",
+          "Request timed out.",
+        );
+      },
+    }));
+  const manager = managerModule.createInstagramProviderManager(
+    accounts.map(({ provider }) => provider),
+  );
+
+  await assert.rejects(
+    manager.searchHashtag("all_unavailable", "automatic"),
+    { name: "InstagramAutomaticFallbackError" },
+  );
+  assert.deepEqual(accounts.map(({ calls }) => calls.searches), [
+    ["all_unavailable"],
+    ["all_unavailable"],
+    ["all_unavailable"],
+    ["all_unavailable"],
+    ["all_unavailable"],
+  ]);
+});
+
+test("invalid hashtag input does not trigger automatic fallback", async () => {
+  const primary = makeProvider("meta-api-1", "1001");
+  const secondary = makeProvider("meta-api-2", "2002");
+  const manager = managerModule.createInstagramProviderManager([
+    primary.provider,
+    secondary.provider,
+  ]);
+
+  await assert.rejects(
+    manager.searchHashtag("#not valid", "automatic"),
+    { code: "INVALID_HASHTAG" },
+  );
+  assert.deepEqual(primary.calls.searches, []);
+  assert.deepEqual(secondary.calls.searches, []);
+});
+
+test("successful empty results do not trigger automatic fallback", async () => {
+  const primary = makeProvider("meta-api-1", "1001");
+  const secondary = makeProvider("meta-api-2", "2002");
+  const manager = managerModule.createInstagramProviderManager([
+    primary.provider,
+    secondary.provider,
+  ]);
+  let calls = 0;
+
+  const result = await manager.runWithAutomaticFallback(async () => {
+    calls += 1;
+    return [];
+  });
+
+  assert.deepEqual(result.value, []);
+  assert.equal(calls, 1);
+  assert.equal(result.provider, "meta-api-1");
+});
+
+test("rate limits and expired Meta tokens trigger automatic fallback", async () => {
+  const limited = makeProvider("meta-api-1", "1001", {
+    search() {
+      throw new graphApiModule.InstagramRateLimitError({
+        endpoint: "ig_hashtag_search",
+        httpStatus: 429,
+        metaMessage: "Rate limit reached.",
+        metaCode: 4,
+        metaSubcode: null,
+      });
+    },
+  });
+  const fallback = makeProvider("meta-api-2", "2002");
+  const rateManager = managerModule.createInstagramProviderManager([
+    limited.provider,
+    fallback.provider,
+  ]);
+  const rateResult = await rateManager.searchHashtag(
+    "rate_limit",
+    "automatic",
+  );
+  assert.equal(rateResult.provider, "meta-api-2");
+
+  const expiredToken = makeProvider("meta-api-1", "1001", {
+    search() {
+      throw new graphApiModule.InstagramGraphApiError({
+        endpoint: "ig_hashtag_search",
+        httpStatus: 400,
+        metaMessage: "Access token expired.",
+        metaCode: 190,
+        metaSubcode: 463,
+      });
+    },
+  });
+  const tokenFallback = makeProvider("meta-api-2", "2002");
+  const tokenManager = managerModule.createInstagramProviderManager([
+    expiredToken.provider,
+    tokenFallback.provider,
+  ]);
+  const tokenResult = await tokenManager.searchHashtag(
+    "expired_token",
+    "automatic",
+  );
+  assert.equal(tokenResult.provider, "meta-api-2");
+});
+
+test("media fallback repeats hashtag lookup and fetches media with the fallback account", async () => {
+  const primary = makeProvider("meta-api-1", "1001", {
+    media() {
+      throw new typeModule.InstagramProviderError(
+        "meta-api-1",
+        "api",
+        "META_SERVER_ERROR",
+        "Meta returned HTTP 503.",
+        null,
+        503,
+      );
+    },
+  });
+  const secondary = makeProvider("meta-api-2", "2002");
+  const manager = managerModule.createInstagramProviderManager([
+    primary.provider,
+    secondary.provider,
+  ]);
+
+  const result = await manager.fetchHashtagMedia(
+    "media_fallback",
+    "automatic",
+    "recent",
+  );
+
+  assert.equal(result.provider, "meta-api-2");
+  assert.equal(result.hashtagId, "meta-api-2-media_fallback");
+  assert.equal(result.posts[0].id, "meta-api-2-media_fallback-post");
+  assert.deepEqual(primary.calls.searches, ["media_fallback"]);
+  assert.deepEqual(primary.calls.media, [
+    { hashtagId: "meta-api-1-media_fallback", kind: "recent" },
+  ]);
+  assert.deepEqual(secondary.calls.searches, ["media_fallback"]);
+  assert.deepEqual(secondary.calls.media, [
+    { hashtagId: "meta-api-2-media_fallback", kind: "recent" },
+  ]);
+});
+
+test("Automatic pagination continues with the active provider when it is healthy", async () => {
+  const accounts = ["meta-api-1", "meta-api-2", "meta-api-3"].map(
+    (id, index) => makeProvider(id, `account-${index + 1}`),
+  );
+  const manager = managerModule.createInstagramProviderManager(
+    accounts.map(({ provider }) => provider),
+  );
+  const requestModes = [];
+
+  const result = await manager.runWithAutomaticFallback(
+    async (provider, isFallback) => {
+      requestModes.push({ provider, isFallback });
+      return { nextCursor: `${provider}-next` };
+    },
+    { startProvider: "meta-api-3", retryCursorErrors: true },
+  );
+
+  assert.equal(result.provider, "meta-api-3");
+  assert.equal(result.fallbackFrom, null);
+  assert.deepEqual(result.value, { nextCursor: "meta-api-3-next" });
+  assert.deepEqual(requestModes, [
+    { provider: "meta-api-3", isFallback: false },
+  ]);
+});
+
+test("Automatic pagination fallback restarts with a fresh provider cursor", async () => {
+  const accounts = ["meta-api-1", "meta-api-2", "meta-api-3", "meta-api-4"]
+    .map((id, index) => makeProvider(id, `account-${index + 1}`));
+  const manager = managerModule.createInstagramProviderManager(
+    accounts.map(({ provider }) => provider),
+  );
+  const requests = [];
+
+  const result = await manager.runWithAutomaticFallback(
+    async (provider, isFallback) => {
+      requests.push({ provider, isFallback });
+      if (provider === "meta-api-3") {
+        throw new graphApiModule.InstagramHashtagCursorError();
+      }
+      return {
+        page: isFallback ? "initial" : "next",
+        cursor: `${provider}-fresh-cursor`,
+      };
+    },
+    { startProvider: "meta-api-3", retryCursorErrors: true },
+  );
+
+  assert.equal(result.provider, "meta-api-4");
+  assert.equal(result.fallbackFrom, "meta-api-3");
+  assert.deepEqual(result.value, {
+    page: "initial",
+    cursor: "meta-api-4-fresh-cursor",
+  });
+  assert.deepEqual(requests, [
+    { provider: "meta-api-3", isFallback: false },
+    { provider: "meta-api-4", isFallback: true },
+  ]);
+});
+
+test("Automatic mode honors cooldowns and resumes accounts after expiry", async () => {
+  let now = 0;
+  const primary = makeProvider("meta-api-1", "1001", {
+    search() {
+      throw new typeModule.InstagramProviderError(
+        "meta-api-1",
+        "network",
+        "NETWORK_FAILURE",
+        "Network request failed.",
+      );
+    },
+  });
+  const secondary = makeProvider("meta-api-2", "2002");
+  const manager = managerModule.createInstagramProviderManager(
+    [primary.provider, secondary.provider],
+    { now: () => now, fallbackCooldownMs: 100 },
+  );
+
+  await manager.searchHashtag("cooldown_one", "automatic");
+  const whileCooling = await manager.searchHashtag(
+    "cooldown_two",
+    "automatic",
+  );
+  assert.equal(whileCooling.provider, "meta-api-2");
+  assert.deepEqual(primary.calls.searches, ["cooldown_one"]);
+  assert.deepEqual(secondary.calls.searches, [
+    "cooldown_one",
+    "cooldown_two",
+  ]);
+
+  now = 100;
+  await manager.searchHashtag("after_cooldown", "automatic");
+  assert.deepEqual(primary.calls.searches, [
+    "cooldown_one",
+    "after_cooldown",
+  ]);
+});
+
+test("concurrent Automatic operations have bounded, non-repeating attempts", async () => {
+  const accounts = ["meta-api-1", "meta-api-2", "meta-api-3", "meta-api-4", "meta-api-5"]
+    .map((id, index) => makeProvider(id, `account-${index + 1}`));
+  const manager = managerModule.createInstagramProviderManager(
+    accounts.map(({ provider }) => provider),
+    { fallbackCooldownMs: 1 },
+  );
+
+  const traces = await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      const attempts = [];
+      await manager.runWithAutomaticFallback(async (provider) => {
+        attempts.push(provider);
+        throw new typeModule.InstagramProviderError(
+          provider,
+          "network",
+          "NETWORK_FAILURE",
+          "Network request failed.",
+        );
+      }).catch(() => undefined);
+      return attempts;
+    }),
+  );
+
+  assert.ok(traces.every((attempts) => attempts.length <= 5));
+  assert.ok(
+    traces.every((attempts) => new Set(attempts).size === attempts.length),
+  );
+});
+
+test("pagination media merge de-duplicates IDs and permalinks", () => {
+  const original = {
+    id: "post-1",
+    caption: "caption",
+    username: null,
+    likesCount: null,
+    mediaType: "IMAGE",
+    mediaUrl: null,
+    previewUrl: null,
+    permalink: "https://www.instagram.com/p/post-1/",
+    timestamp: null,
+    children: [],
+    sources: ["recent"],
+  };
+  const duplicateById = {
+    ...original,
+    caption: null,
+    sources: ["top"],
+  };
+  const duplicateByPermalink = {
+    ...original,
+    id: "different-id",
+    sources: ["recent"],
+  };
+
+  const merged = mediaMergeModule.mergeInstagramDiscoveredMedia(
+    [original],
+    [duplicateById, duplicateByPermalink],
+  );
+
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].sources, ["recent", "top"]);
+  assert.equal(merged[0].caption, "caption");
+});
+
+test("the test dashboard keeps Apify as an explicit manual choice", async () => {
+  const component = await readFile(
+    new URL("../src/components/instagram/InstagramTestDashboard.tsx", import.meta.url),
+    "utf8",
+  );
+  const route = await readFile(
+    new URL("../src/lib/instagram/discovery-route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(component, /if \(searchProvider === "apify"\)/);
+  assert.match(component, /provider: "apify"/);
+  assert.match(route, /apify: apifyInstagramProvider/);
+  assert.match(route, /requestedProvider === "apify"/);
 });
 
 test("does not switch accounts when a selected provider exhausts local quota", async () => {
@@ -288,7 +741,7 @@ test("does not switch accounts for API 1 rate-limit or invalid-token errors", as
         "meta-api-1",
         "authentication",
         "META_AUTHENTICATION_FAILED",
-        "Account 1 — Default rejected its access token.",
+        "Account 1 rejected its access token.",
       );
     },
   });
@@ -983,7 +1436,7 @@ test("keeps Meta code 18 on Account 1 and reports Account 2 permission errors se
         assert.equal(error.code, "META_HASHTAG_QUOTA_EXHAUSTED");
         assert.equal(
           error.message,
-          "Meta's hashtag-search quota is exhausted for Account 1 — Default (error 18/2207034). Select another configured account or Apify, or wait for a slot to become available in Meta's rolling seven-day quota window.",
+          "Meta's hashtag-search quota is exhausted for Account 1 (error 18/2207034). Select another configured account or Apify, or wait for a slot to become available in Meta's rolling seven-day quota window.",
         );
         return true;
       },

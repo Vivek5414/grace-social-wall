@@ -15,6 +15,10 @@ import {
 import type {
   InstagramDiscoveredMedia,
 } from "@/lib/instagram/types";
+import type {
+  InstagramDiscoveryResponse,
+  InstagramProviderSelection,
+} from "@/lib/instagram/types";
 import { instagramProviderLabels } from "@/lib/instagram/provider-labels";
 import type {
   InstagramHashtagMediaResult,
@@ -30,11 +34,13 @@ interface InstagramTestDashboardProps {
 
 interface SelectedHashtag {
   hashtag: string;
-  provider: InstagramProviderId;
+  provider: InstagramProviderSelection;
+  activeProvider: InstagramProviderId | "apify";
+  fallbackFrom: InstagramProviderId | null;
 }
 
 interface ApiErrorBody {
-  error?: {
+  error?: string | {
     message?: string;
     dashboard?: InstagramTestDashboardState;
   };
@@ -48,12 +54,18 @@ async function readJson<T>(response: Response): Promise<T> {
   }
 }
 
-function providerLabel(provider: InstagramProviderId): string {
+function providerLabel(provider: InstagramProviderSelection): string {
   return instagramProviderLabels[provider];
 }
 
-function isMetaProviderId(value: string): value is InstagramProviderId {
-  return value === "meta-api-1" ||
+function automaticAccountLabel(provider: InstagramProviderId): string {
+  return providerLabel(provider);
+}
+
+function isProviderSelection(value: string): value is InstagramProviderSelection {
+  return value === "automatic" ||
+    value === "apify" ||
+    value === "meta-api-1" ||
     value === "meta-api-2" ||
     value === "meta-api-3" ||
     value === "meta-api-4" ||
@@ -93,6 +105,7 @@ function formatTimestamp(value: string | null): string {
 function getErrorMessage(body: ApiErrorBody, fallback: string): string {
   const error = body.error;
   if (!error) return fallback;
+  if (typeof error === "string") return error;
   return error.message || fallback;
 }
 
@@ -102,9 +115,10 @@ export default function InstagramTestDashboard({
   const [dashboard, setDashboard] = useState(initialDashboard);
   const [hashtagInput, setHashtagInput] = useState("");
   const [searchProvider, setSearchProvider] =
-    useState<InstagramProviderId>("meta-api-1");
+    useState<InstagramProviderSelection>("automatic");
   const [selected, setSelected] = useState<SelectedHashtag | null>(null);
   const [posts, setPosts] = useState<InstagramDiscoveredMedia[]>([]);
+  const [apifyPosts, setApifyPosts] = useState<InstagramDiscoveredMedia[]>([]);
   const [latestKind, setLatestKind] = useState<InstagramMediaKind>("recent");
   const [busy, setBusy] = useState<string | null>(null);
   const [requestMessage, setRequestMessage] = useState<string | null>(null);
@@ -123,7 +137,39 @@ export default function InstagramTestDashboard({
     setErrorMessage(null);
     setSelected(null);
     setPosts([]);
+    setApifyPosts([]);
     try {
+      if (searchProvider === "apify") {
+        const parameters = new URLSearchParams({
+          hashtag: hashtag.replace(/^#+/, ""),
+          provider: "apify",
+          dateRange: "24h",
+        });
+        const response = await fetch(
+          `/api/instagram/discover?${parameters.toString()}`,
+          { cache: "no-store" },
+        );
+        const body = await readJson<InstagramDiscoveryResponse & ApiErrorBody>(
+          response,
+        );
+        if (!response.ok) {
+          throw new Error(
+            getErrorMessage(body, "Apify hashtag search failed."),
+          );
+        }
+        setSelected({
+          hashtag: body.hashtag,
+          provider: "apify",
+          activeProvider: "apify",
+          fallbackFrom: null,
+        });
+        setApifyPosts(body.media);
+        setRequestMessage(
+          `Apify returned ${body.media.length} posts. Choose Recent or Top to view them.`,
+        );
+        return;
+      }
+
       const response = await fetch(
         `/api/instagram/ig_hashtag_search?q=${encodeURIComponent(hashtag)}&provider=${searchProvider}`,
         { cache: "no-store" },
@@ -132,14 +178,21 @@ export default function InstagramTestDashboard({
         response,
       );
       if (!response.ok) {
-        if (body.error?.dashboard) setDashboard(body.error.dashboard);
+        if (typeof body.error === "object" && body.error.dashboard) {
+          setDashboard(body.error.dashboard);
+        }
         throw new Error(getErrorMessage(body, "Hashtag search failed."));
       }
-      setSelected({ hashtag: body.hashtag, provider: body.provider });
+      setSelected({
+        hashtag: body.hashtag,
+        provider: searchProvider,
+        activeProvider: body.provider,
+        fallbackFrom: body.fallbackFrom,
+      });
       setDashboard(body.dashboard);
-      setRequestMessage(
-        `Hashtag found. ${providerLabel(body.provider)} handled the request.`,
-      );
+      setRequestMessage(body.fallbackFrom
+        ? `${automaticAccountLabel(body.fallbackFrom)} unavailable. Automatically switched to ${automaticAccountLabel(body.provider)}.`
+        : `Hashtag found. ${searchProvider === "automatic" ? `Automatic — ${automaticAccountLabel(body.provider)}` : providerLabel(body.provider)} handled the request.`);
     } catch (error) {
       setRequestMessage("Hashtag search failed.");
       setErrorMessage(
@@ -161,11 +214,25 @@ export default function InstagramTestDashboard({
     setRequestMessage(`Fetching ${kind} posts for #${selected.hashtag}…`);
     setErrorMessage(null);
     try {
+      if (selected.provider === "apify") {
+        const result = apifyPosts.filter((post) =>
+          post.sources.includes(kind),
+        );
+        setPosts(result);
+        setRequestMessage(
+          `${result.length} ${kind} post${result.length === 1 ? "" : "s"} returned by Apify.`,
+        );
+        return;
+      }
+
       const parameters = new URLSearchParams({
         q: selected.hashtag,
         provider: selected.provider,
         kind,
       });
+      if (selected.provider === "automatic") {
+        parameters.set("activeProvider", selected.activeProvider);
+      }
       const response = await fetch(
         `/api/instagram/media?${parameters.toString()}`,
         { cache: "no-store" },
@@ -174,15 +241,22 @@ export default function InstagramTestDashboard({
         response,
       );
       if (!response.ok) {
-        if (body.error?.dashboard) setDashboard(body.error.dashboard);
+        if (typeof body.error === "object" && body.error.dashboard) {
+          setDashboard(body.error.dashboard);
+        }
         throw new Error(getErrorMessage(body, "Fetching Instagram posts failed."));
       }
       setPosts(body.posts);
-      setSelected({ hashtag: body.hashtag, provider: body.provider });
+      setSelected({
+        ...selected,
+        hashtag: body.hashtag,
+        activeProvider: body.provider,
+        fallbackFrom: body.fallbackFrom,
+      });
       setDashboard(body.dashboard);
-      setRequestMessage(
-        `${body.posts.length} ${kind} post${body.posts.length === 1 ? "" : "s"} returned by ${providerLabel(body.provider)}.`,
-      );
+      setRequestMessage(body.fallbackFrom
+        ? `${automaticAccountLabel(body.fallbackFrom)} unavailable. Automatically switched to ${automaticAccountLabel(body.provider)}. ${body.posts.length} ${kind} posts returned.`
+        : `${body.posts.length} ${kind} post${body.posts.length === 1 ? "" : "s"} returned by ${selected.provider === "automatic" ? `Automatic — ${automaticAccountLabel(body.provider)}` : providerLabel(body.provider)}.`);
     } catch (error) {
       setRequestMessage("Post request failed.");
       setErrorMessage(
@@ -232,7 +306,7 @@ export default function InstagramTestDashboard({
     <div className="instagram-test-content">
       <header className="instagram-test-header">
         <div>
-          <p className="eyebrow">Instagram · Manual API test</p>
+          <p className="eyebrow">Instagram · Provider API test</p>
           <h1>Instagram provider selection</h1>
           <p>
             Search and fetch only when you choose. Loading this page never calls
@@ -347,7 +421,7 @@ export default function InstagramTestDashboard({
             className="instagram-discovery-select"
             value={searchProvider}
             onChange={(event) => {
-              if (!isMetaProviderId(event.target.value)) {
+                if (!isProviderSelection(event.target.value)) {
                 setErrorMessage("Select a valid Instagram provider.");
                 return;
               }
@@ -355,16 +429,19 @@ export default function InstagramTestDashboard({
               setSearchProvider(provider);
               setSelected(null);
               setPosts([]);
+                setApifyPosts([]);
               setRequestMessage("Provider changed. Search again to load its results.");
               setErrorMessage(null);
             }}
             disabled={busy !== null}
           >
+            <option value="automatic">{instagramProviderLabels.automatic}</option>
             <option value="meta-api-1">{instagramProviderLabels["meta-api-1"]}</option>
             <option value="meta-api-2">{instagramProviderLabels["meta-api-2"]}</option>
             <option value="meta-api-3">{instagramProviderLabels["meta-api-3"]}</option>
             <option value="meta-api-4">{instagramProviderLabels["meta-api-4"]}</option>
             <option value="meta-api-5">{instagramProviderLabels["meta-api-5"]}</option>
+            <option value="apify">{instagramProviderLabels.apify}</option>
           </select>
           <label className="sr-only" htmlFor="instagram-test-hashtag">
             Hashtag
@@ -409,7 +486,9 @@ export default function InstagramTestDashboard({
           </button>
           {selected && (
             <span className="instagram-selected-hashtag">
-              Selected: #{selected.hashtag} · {providerLabel(selected.provider)}
+              Selected: #{selected.hashtag} · {selected.provider === "automatic"
+                  ? `Automatic — ${automaticAccountLabel(selected.activeProvider === "apify" ? "meta-api-1" : selected.activeProvider)}${selected.fallbackFrom ? " (Fallback)" : ""}`
+                : providerLabel(selected.provider)}
             </span>
           )}
         </div>
@@ -437,7 +516,8 @@ export default function InstagramTestDashboard({
         )}
       </section>
       <p className="instagram-quota-disclaimer">
-        Account selection is manual; failures never switch accounts. Local
+        Manual account selection never switches providers. Automatic mode
+        tries Accounts 1–5 sequentially and never falls back to Apify. Local
         quota usage is a best-effort estimate and Meta&apos;s account-level
         quota is authoritative.
       </p>

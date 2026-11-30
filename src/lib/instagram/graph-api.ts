@@ -1242,6 +1242,11 @@ async function discoverWithConfig(
     const failures: unknown[] = [];
     if (recentResult.status === "rejected") failures.push(recentResult.reason);
     if (topResult.status === "rejected") failures.push(topResult.reason);
+    const cursorFailure = failures.find(
+      (error): error is InstagramHashtagCursorError =>
+        error instanceof InstagramHashtagCursorError,
+    );
+    if (cursorFailure) throw cursorFailure;
     const graphFailure = failures.find(
       (error): error is InstagramGraphApiError =>
         error instanceof InstagramGraphApiError,

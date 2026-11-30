@@ -5,11 +5,14 @@ import { LoaderCircle, Search } from "lucide-react";
 import PanelHeading from "@/components/dashboard/PanelHeading";
 import InstagramMediaCard from "@/components/dashboard/InstagramMediaCard";
 import { instagramProviderLabels } from "@/lib/instagram/provider-labels";
+import { mergeInstagramDiscoveredMedia } from "@/lib/instagram/media-merge";
 import type {
   InstagramDateRange,
   InstagramDiscoveryProviderId,
   InstagramDiscoveryResponse,
   InstagramMediaSource,
+  InstagramMetaProviderId,
+  InstagramProviderSelection,
   InstagramRecentFeedResult,
 } from "@/lib/instagram/types";
 
@@ -38,12 +41,13 @@ function getApiErrorMessage(body: unknown): string | null {
   return null;
 }
 
-function providerLabel(provider: InstagramDiscoveryProviderId): string {
+function providerLabel(provider: InstagramProviderSelection): string {
   return instagramProviderLabels[provider];
 }
 
-function isProviderId(value: string): value is InstagramDiscoveryProviderId {
-  return value === "meta-api-1" ||
+function isProviderId(value: string): value is InstagramProviderSelection {
+  return value === "automatic" ||
+    value === "meta-api-1" ||
     value === "meta-api-2" ||
     value === "meta-api-3" ||
     value === "meta-api-4" ||
@@ -53,44 +57,8 @@ function isProviderId(value: string): value is InstagramDiscoveryProviderId {
 
 interface InstagramSearchContext {
   hashtag: string;
-  provider: InstagramDiscoveryProviderId;
+  provider: InstagramProviderSelection;
   dateRange: InstagramDateRange;
-}
-
-function mergeMedia(
-  current: InstagramDiscoveryResponse["media"],
-  incoming: InstagramDiscoveryResponse["media"],
-): InstagramDiscoveryResponse["media"] {
-  const merged = [...current];
-
-  for (const post of incoming) {
-    const existingIndex = merged.findIndex(
-      (existing) =>
-        existing.id === post.id ||
-        (Boolean(post.permalink) && existing.permalink === post.permalink),
-    );
-    if (existingIndex < 0) {
-      merged.push(post);
-      continue;
-    }
-
-    const existing = merged[existingIndex];
-    merged[existingIndex] = {
-      ...existing,
-      caption: existing.caption ?? post.caption,
-      username: existing.username ?? post.username,
-      likesCount: existing.likesCount ?? post.likesCount,
-      mediaType: existing.mediaType ?? post.mediaType,
-      mediaUrl: existing.mediaUrl ?? post.mediaUrl,
-      previewUrl: existing.previewUrl ?? post.previewUrl,
-      permalink: existing.permalink ?? post.permalink,
-      timestamp: existing.timestamp ?? post.timestamp,
-      children: existing.children.length > 0 ? existing.children : post.children,
-      sources: [...new Set([...existing.sources, ...post.sources])],
-    };
-  }
-
-  return merged;
 }
 
 interface InstagramHashtagDiscoveryProps {
@@ -110,11 +78,13 @@ export default function InstagramHashtagDiscovery({
   const [selectedSource, setSelectedSource] =
     useState<InstagramMediaSource>("recent");
   const [selectedProvider, setSelectedProvider] =
-    useState<InstagramDiscoveryProviderId>("meta-api-1");
+    useState<InstagramProviderSelection>("automatic");
   const [selectedDateRange, setSelectedDateRange] =
     useState<InstagramDateRange>("24h");
   const [resultProvider, setResultProvider] =
     useState<InstagramDiscoveryProviderId | null>(null);
+  const [fallbackFrom, setFallbackFrom] =
+    useState<InstagramMetaProviderId | null>(null);
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [activeSearch, setActiveSearch] =
     useState<InstagramSearchContext | null>(null);
@@ -133,6 +103,7 @@ export default function InstagramHashtagDiscovery({
   function resetResults() {
     setActiveSearch(null);
     setResultProvider(null);
+    setFallbackFrom(null);
     setActiveAccountId(null);
     setHashtagId(null);
     setMedia([]);
@@ -154,6 +125,13 @@ export default function InstagramHashtagDiscovery({
       parameters.set("page", "next");
       if (cursors.recentAfter) parameters.set("recentAfter", cursors.recentAfter);
       if (cursors.topAfter) parameters.set("topAfter", cursors.topAfter);
+      if (
+        search.provider === "automatic" &&
+        resultProvider &&
+        resultProvider !== "apify"
+      ) {
+        parameters.set("activeProvider", resultProvider);
+      }
     }
 
     setBusy(true);
@@ -172,9 +150,12 @@ export default function InstagramHashtagDiscovery({
 
       const result = body as InstagramDiscoveryResponse;
       setResultProvider(result.provider);
+      setFallbackFrom(result.fallbackFrom ?? null);
       setActiveAccountId(result.activeAccountId ?? null);
       setHashtagId(result.hashtagId);
-      const nextMedia = cursors ? mergeMedia(media, result.media) : result.media;
+      const nextMedia = cursors
+        ? mergeInstagramDiscoveredMedia(media, result.media)
+        : result.media;
       setMedia(nextMedia);
       onRecentFeedChange?.({
         hashtag: search.hashtag,
@@ -279,6 +260,13 @@ export default function InstagramHashtagDiscovery({
     selectedSource === "recent"
       ? { recentAfter: pagination.recentAfter, topAfter: null }
       : { recentAfter: null, topAfter: pagination.topAfter };
+  const automaticAccountLabel = (provider: InstagramMetaProviderId) =>
+    providerLabel(provider);
+  const displayedProvider = resultProvider
+    ? selectedProvider === "automatic" && resultProvider !== "apify"
+      ? `Automatic — ${automaticAccountLabel(resultProvider)}${fallbackFrom ? " (Fallback)" : ""}`
+      : providerLabel(resultProvider)
+    : null;
 
   return (
     <section className="content-panel instagram-discovery" aria-label="Instagram hashtag discovery">
@@ -327,6 +315,7 @@ export default function InstagramHashtagDiscovery({
               }}
               disabled={busy}
             >
+              <option value="automatic">{instagramProviderLabels.automatic}</option>
               <option value="meta-api-1">{instagramProviderLabels["meta-api-1"]}</option>
               <option value="meta-api-2">{instagramProviderLabels["meta-api-2"]}</option>
               <option value="meta-api-3">{instagramProviderLabels["meta-api-3"]}</option>
@@ -375,7 +364,9 @@ export default function InstagramHashtagDiscovery({
       <p className="instagram-discovery-note">
         <>
           Selected provider: <strong>{providerLabel(selectedProvider)}</strong>.
-          Selection is manual and retained for Load more.
+          {selectedProvider === "automatic"
+            ? " Accounts 1–5 are tried sequentially; Apify is never selected automatically."
+            : " Selection is retained for Load more."}
           {publicDemo
             ? " Searches are read-only and are not saved."
             : " Hashtag searches remain temporary; recent Meta results cover posts from the last 24 hours."}
@@ -383,6 +374,12 @@ export default function InstagramHashtagDiscovery({
       </p>
 
       {error && <p className="inline-error instagram-discovery-message" role="alert">{error}</p>}
+      {fallbackFrom && resultProvider && resultProvider !== "apify" && (
+        <p className="instagram-discovery-message" role="status">
+          {automaticAccountLabel(fallbackFrom)} unavailable. Automatically switched to{" "}
+          {automaticAccountLabel(resultProvider)}.
+        </p>
+      )}
       {warnings.map((warning) => (
         <p className="inline-error instagram-discovery-message" role="status" key={warning.source}>
           {warning.message}
@@ -429,7 +426,7 @@ export default function InstagramHashtagDiscovery({
         {searched && resultProvider && (
           <div className="instagram-discovery-summary" role="status">
             <span>
-              Provider: <strong>{providerLabel(resultProvider)}</strong>
+              Provider: <strong>{displayedProvider}</strong>
               {activeAccountId && <> · Instagram account: <strong>{activeAccountId}</strong></>}
               {activeSearch && (
                 <> · #{activeSearch.hashtag} · {activeSearch.dateRange}</>

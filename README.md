@@ -16,19 +16,20 @@ Open [http://localhost:3000](http://localhost:3000) to view the dashboard.
 
 The root URL redirects to `/demo`, a public, read-only Instagram Hashtag Discovery page. It does not load administrator records, use Supabase, or save search results. The authenticated dashboard remains at `/admin`, and `/instagram-test` is admin-only; if Supabase public configuration is absent, `/admin`, `/login`, and `/instagram-test` redirect to the demo rather than failing during session setup.
 
-The demo selects **Account 1 — Default** initially and lets you manually choose Account 1 — Default, Account 2, Account 3, Account 4, or Apify. Configure `APIFY_API_TOKEN` and the server-side Meta variables below.
+The demo selects **Automatic (Recommended)** initially and tries Meta Accounts 1–5 sequentially when an account is unavailable. You can also manually select any Meta account or Apify. Configure `APIFY_API_TOKEN` and the server-side Meta variables below.
 
 - `APIFY_API_TOKEN` — Apify API token for the `apify/instagram-scraper` actor.
 - `META_API_1_ACCESS_TOKEN` — Meta/Instagram Graph API access token. Keep it server-side; never add a `NEXT_PUBLIC_` prefix.
 - `META_API_1_IG_USER_ID` — Primary Instagram Professional account ID (`17841463799146136`).
 - `META_API_1_VERSION` and `META_API_1_BASE_URL` — Graph API version and base URL (defaults: `v27.0` and `https://graph.facebook.com`).
-- `META_API_2_ACCESS_TOKEN` and `META_API_2_IG_USER_ID` — Account 2 credentials (`17841475164391623`); requests use them only when Account 2 is explicitly selected.
-- `META_API_3_ACCESS_TOKEN` and `META_API_3_IG_USER_ID` — Account 3 credentials; requests use them only when Account 3 is explicitly selected.
+- `META_API_2_ACCESS_TOKEN` and `META_API_2_IG_USER_ID` — Account 2 credentials (`17841475164391623`); available to Automatic mode and manual selection.
+- `META_API_3_ACCESS_TOKEN` and `META_API_3_IG_USER_ID` — Account 3 credentials; available to Automatic mode and manual selection.
 - `META_API_3_VERSION` and `META_API_3_BASE_URL` — Account 3 Graph API version and base URL (defaults: `v27.0` and `https://graph.facebook.com`).
-- `META_API_4_ACCESS_TOKEN` and `META_API_4_IG_USER_ID` — Account 4 credentials; requests use them only when Account 4 is explicitly selected.
+- `META_API_4_ACCESS_TOKEN` and `META_API_4_IG_USER_ID` — Account 4 credentials; available to Automatic mode and manual selection.
 - `META_API_4_VERSION` and `META_API_4_BASE_URL` — Account 4 Graph API version and base URL (defaults: `v27.0` and `https://graph.facebook.com`).
+- `META_API_5_ACCESS_TOKEN`, `META_API_5_IG_USER_ID`, `META_API_5_VERSION`, and `META_API_5_BASE_URL` — Account 5 server-side configuration; available to Automatic mode and manual selection.
 
-Do not prefix these variables with `NEXT_PUBLIC_`. No provider is selected automatically after an error. Apify runs are capped at 30 posts (10 per gallery page), a 45-second actor timeout, and a $0.50 maximum actor charge per search. Load More reads the completed run's dataset and does not start another actor run; its encrypted cursor expires after 30 minutes. Set an overall spending limit in Apify as well. Only one matching search runs concurrently per server instance. Keep `.env.local` local; it is ignored by Git. Supabase variables are only needed for the separate administrator workspace:
+Do not prefix these variables with `NEXT_PUBLIC_`. Automatic mode tries Meta Accounts 1–5 sequentially; Apify remains a manual selection. Apify runs are capped at 30 posts (10 per gallery page), a 45-second actor timeout, and a $0.50 maximum actor charge per search. Load More reads the completed run's dataset and does not start another actor run; its encrypted cursor expires after 30 minutes. Set an overall spending limit in Apify as well. Only one matching search runs concurrently per server instance. Keep `.env.local` local; it is ignored by Git. Supabase variables are only needed for the separate administrator workspace:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or the legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
@@ -47,15 +48,16 @@ The public demo endpoint has a small in-memory per-client request limit. Vercel 
 
 ## Manual Instagram Test Dashboard
 
-The admin-only `/instagram-test` page uses the Instagram Graph API with four distinct accounts. Account 1 — Default is selected initially; choose a different account manually before searching. Failures never switch accounts. Configure these server-only variables:
+The admin-only `/instagram-test` page supports five Meta accounts. Automatic is selected initially and tries Accounts 1–5 sequentially; manual account selection remains available, and Apify is not part of automatic fallback. Configure these server-only variables:
 
-- `META_API_1_VERSION`, `META_API_1_BASE_URL`, `META_API_1_IG_USER_ID`, and `META_API_1_ACCESS_TOKEN` for Account 1 — Default.
+- `META_API_1_VERSION`, `META_API_1_BASE_URL`, `META_API_1_IG_USER_ID`, and `META_API_1_ACCESS_TOKEN` for Account 1.
 - `META_API_2_VERSION`, `META_API_2_BASE_URL`, `META_API_2_IG_USER_ID`, and `META_API_2_ACCESS_TOKEN` for Account 2.
 - `META_API_3_VERSION`, `META_API_3_BASE_URL`, `META_API_3_IG_USER_ID`, and `META_API_3_ACCESS_TOKEN` for Account 3.
 - `META_API_4_VERSION`, `META_API_4_BASE_URL`, `META_API_4_IG_USER_ID`, and `META_API_4_ACCESS_TOKEN` for Account 4.
+- `META_API_5_VERSION`, `META_API_5_BASE_URL`, `META_API_5_IG_USER_ID`, and `META_API_5_ACCESS_TOKEN` for Account 5.
 - `INSTAGRAM_MAX_HASHTAGS_PER_ACCOUNT=30` sets the local rolling seven-day estimate.
 
-Keep each access token paired with its matching Instagram User ID; all four IDs must be distinct. The Meta app and token must have the Instagram Graph API permissions and public-content access required for `ig_hashtag_search`, `recent_media`, and `top_media`. Keep all access tokens exclusively in server environment settings; they are never returned to the browser.
+Keep each access token paired with its matching Instagram User ID; all five IDs must be distinct. The Meta app and token must have the Instagram Graph API permissions and public-content access required for `ig_hashtag_search`, `recent_media`, and `top_media`. Keep all access tokens exclusively in server environment settings; they are never returned to the browser.
 
 To test local quota tracking in a non-production environment, temporarily set `INSTAGRAM_MAX_HASHTAGS_PER_ACCOUNT=1` and restart the server. Search one hashtag with an account, then explicitly choose another account for another search. Repeating an already tracked hashtag does not consume another local slot. Restore the limit to `30` after testing. A local quota estimate does not override Meta's account-level quota.
 

@@ -4,6 +4,7 @@ import {
   InstagramProviderError,
   type InstagramTestDashboardState,
 } from "./types";
+import { InstagramAutomaticFallbackError } from "./provider-manager";
 import { instagramProviderLabels } from "../provider-labels";
 
 function providerStatus(error: InstagramProviderError): number {
@@ -31,6 +32,21 @@ export function instagramTestErrorResponse(
   error: unknown,
   dashboard?: InstagramTestDashboardState,
 ): Response {
+  if (error instanceof InstagramAutomaticFallbackError) {
+    return Response.json(
+      {
+        error: {
+          code: "AUTOMATIC_PROVIDER_FALLBACK_EXHAUSTED",
+          message:
+            "All configured Meta API accounts are temporarily unavailable. Try again later.",
+          provider: "automatic",
+          dashboard,
+        },
+      },
+      { status: 503, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+
   if (error instanceof InstagramProviderError) {
     const label = instagramProviderLabels[error.provider];
     return Response.json(

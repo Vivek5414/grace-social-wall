@@ -69,6 +69,8 @@ export interface InstagramHashtagSearchResult {
   hashtagId: string;
   provider: InstagramProviderId;
   accountId: string;
+  automatic: boolean;
+  fallbackFrom: InstagramProviderId | null;
   dashboard: InstagramTestDashboardState;
 }
 
@@ -79,6 +81,8 @@ export interface InstagramHashtagMediaResult {
   provider: InstagramProviderId;
   accountId: string;
   posts: InstagramDiscoveredMedia[];
+  automatic: boolean;
+  fallbackFrom: InstagramProviderId | null;
   dashboard: InstagramTestDashboardState;
 }
 
